@@ -48,10 +48,16 @@ class CourseAttendanceSessionController extends Controller
         $query = CourseAttendanceSession::where('organization_id', $profile->organization_id)
             ->where('school_id', $currentSchoolId)
             ->whereNull('deleted_at')
-            ->with(['course:id,name', 'records', 'attendanceGroup:id,name']);
+            ->with(['course:id,name', 'courses:id,name', 'records', 'attendanceGroup:id,name']);
 
         if ($request->filled('course_id')) {
-            $query->where('course_id', $request->course_id);
+            $courseId = $request->course_id;
+            $query->where(function ($sessions) use ($courseId) {
+                $sessions->where('course_id', $courseId)
+                    ->orWhereHas('courses', function ($courses) use ($courseId) {
+                        $courses->where('short_term_courses.id', $courseId);
+                    });
+            });
         }
 
         if ($request->filled('status')) {
@@ -100,7 +106,9 @@ class CourseAttendanceSessionController extends Controller
         }
 
         $validated = $request->validate([
-            'course_id' => 'required|uuid|exists:short_term_courses,id',
+            'course_id' => 'required_without:course_ids|nullable|uuid|exists:short_term_courses,id',
+            'course_ids' => 'nullable|array|min:1',
+            'course_ids.*' => 'required|uuid|distinct|exists:short_term_courses,id',
             'attendance_group_id' => 'nullable|uuid',
             'session_date' => 'required|date',
             'session_title' => 'nullable|string|max:255',
@@ -108,33 +116,58 @@ class CourseAttendanceSessionController extends Controller
             'remarks' => 'nullable|string',
         ]);
 
-        // Verify course belongs to organization
-        $course = ShortTermCourse::where('organization_id', $profile->organization_id)
+        $courseIds = $this->normalizeCourseIds($validated['course_ids'] ?? null, $validated['course_id'] ?? null);
+        if ($courseIds === []) {
+            return response()->json(['error' => 'At least one course is required'], 422);
+        }
+
+        $courses = ShortTermCourse::where('organization_id', $profile->organization_id)
             ->where('school_id', $currentSchoolId)
             ->whereNull('deleted_at')
-            ->find($validated['course_id']);
+            ->whereIn('id', $courseIds)
+            ->get();
 
-        if (! $course) {
-            return response()->json(['error' => 'Course not found'], 404);
+        if ($courses->count() !== count($courseIds)) {
+            return response()->json(['error' => 'One or more courses not found'], 404);
         }
 
-        $group = $this->findAttendanceGroupForCourse(
-            $validated['attendance_group_id'] ?? null,
-            $course->id,
-            $profile->organization_id,
-            $currentSchoolId
-        );
-        if ($group instanceof \Illuminate\Http\JsonResponse) {
-            return $group;
+        if (count($courseIds) > 1 && ! empty($validated['attendance_group_id'])) {
+            return response()->json(['error' => 'Attendance groups apply to a single course only'], 422);
         }
 
-        $validated['attendance_group_id'] = $group?->id;
-        $validated['organization_id'] = $profile->organization_id;
-        $validated['school_id'] = $currentSchoolId;
-        $validated['created_by'] = (string) $user->id;
+        $primaryCourseId = $courseIds[0];
+        $group = null;
+        if (count($courseIds) === 1) {
+            $group = $this->findAttendanceGroupForCourse(
+                $validated['attendance_group_id'] ?? null,
+                $primaryCourseId,
+                $profile->organization_id,
+                $currentSchoolId
+            );
+            if ($group instanceof \Illuminate\Http\JsonResponse) {
+                return $group;
+            }
+        }
 
-        $session = CourseAttendanceSession::create($validated);
-        $session->load(['course:id,name', 'attendanceGroup:id,name']);
+        $session = DB::transaction(function () use ($validated, $profile, $user, $currentSchoolId, $primaryCourseId, $courseIds, $group) {
+            $session = CourseAttendanceSession::create([
+                'organization_id' => $profile->organization_id,
+                'school_id' => $currentSchoolId,
+                'course_id' => $primaryCourseId,
+                'attendance_group_id' => $group?->id,
+                'session_date' => $validated['session_date'],
+                'session_title' => $validated['session_title'] ?? null,
+                'method' => $validated['method'],
+                'remarks' => $validated['remarks'] ?? null,
+                'created_by' => (string) $user->id,
+            ]);
+
+            $this->syncSessionCourses($session, $courseIds, $profile->organization_id, $currentSchoolId);
+
+            return $session;
+        });
+
+        $session->load(['course:id,name', 'courses:id,name', 'attendanceGroup:id,name']);
         $session->stats = $session->getAttendanceStats();
 
         // Log attendance session creation
@@ -180,7 +213,7 @@ class CourseAttendanceSessionController extends Controller
         $session = CourseAttendanceSession::where('organization_id', $profile->organization_id)
             ->where('school_id', $currentSchoolId)
             ->whereNull('deleted_at')
-            ->with(['course:id,name,instructor_name', 'attendanceGroup:id,name', 'records.courseStudent:id,full_name,admission_no,card_number'])
+            ->with(['course:id,name,instructor_name', 'courses:id,name', 'attendanceGroup:id,name', 'records.courseStudent:id,full_name,admission_no,card_number'])
             ->find($id);
 
         if (! $session) {
@@ -229,23 +262,83 @@ class CourseAttendanceSessionController extends Controller
             'method' => 'sometimes|in:manual,barcode',
             'remarks' => 'nullable|string',
             'attendance_group_id' => 'sometimes|nullable|uuid',
+            'course_id' => 'sometimes|nullable|uuid|exists:short_term_courses,id',
+            'course_ids' => 'sometimes|array|min:1',
+            'course_ids.*' => 'required|uuid|distinct|exists:short_term_courses,id',
         ]);
 
+        $courseIds = null;
+        if (array_key_exists('course_ids', $validated) || array_key_exists('course_id', $validated)) {
+            $courseIds = $this->normalizeCourseIds($validated['course_ids'] ?? null, $validated['course_id'] ?? $session->course_id);
+            if ($courseIds === []) {
+                return response()->json(['error' => 'At least one course is required'], 422);
+            }
+
+            $courses = ShortTermCourse::where('organization_id', $profile->organization_id)
+                ->where('school_id', $currentSchoolId)
+                ->whereNull('deleted_at')
+                ->whereIn('id', $courseIds)
+                ->get();
+
+            if ($courses->count() !== count($courseIds)) {
+                return response()->json(['error' => 'One or more courses not found'], 404);
+            }
+        }
+
+        $nextCourseIds = $courseIds ?? $this->resolveSessionCourseIds($session);
+        if ($nextCourseIds === [] && $session->course_id) {
+            $nextCourseIds = [$session->course_id];
+        }
+
+        $requestedGroupId = array_key_exists('attendance_group_id', $validated)
+            ? $validated['attendance_group_id']
+            : null;
+        if (count($nextCourseIds) > 1 && $requestedGroupId) {
+            return response()->json(['error' => 'Attendance groups apply to a single course only'], 422);
+        }
+
         if (array_key_exists('attendance_group_id', $validated)) {
-            $group = $this->findAttendanceGroupForCourse(
-                $validated['attendance_group_id'],
-                $session->course_id,
+            if (count($nextCourseIds) !== 1) {
+                $validated['attendance_group_id'] = null;
+            } else {
+                $group = $this->findAttendanceGroupForCourse(
+                    $validated['attendance_group_id'],
+                    $nextCourseIds[0],
+                    $profile->organization_id,
+                    $currentSchoolId
+                );
+                if ($group instanceof \Illuminate\Http\JsonResponse) {
+                    return $group;
+                }
+                $validated['attendance_group_id'] = $group?->id;
+            }
+        } elseif (count($nextCourseIds) > 1) {
+            $validated['attendance_group_id'] = null;
+        } elseif (count($nextCourseIds) === 1 && $courseIds !== null && $session->attendance_group_id) {
+            $existingGroup = $this->findAttendanceGroupForCourse(
+                $session->attendance_group_id,
+                $nextCourseIds[0],
                 $profile->organization_id,
                 $currentSchoolId
             );
-            if ($group instanceof \Illuminate\Http\JsonResponse) {
-                return $group;
+            if ($existingGroup instanceof \Illuminate\Http\JsonResponse) {
+                $validated['attendance_group_id'] = null;
             }
-            $validated['attendance_group_id'] = $group?->id;
         }
 
-        $session->update($validated);
-        $session->load(['course:id,name', 'attendanceGroup:id,name']);
+        unset($validated['course_ids']);
+        if ($courseIds !== null) {
+            $validated['course_id'] = $courseIds[0];
+        }
+
+        DB::transaction(function () use ($session, $validated, $courseIds, $profile, $currentSchoolId) {
+            $session->update($validated);
+            if (is_array($courseIds)) {
+                $this->syncSessionCourses($session, $courseIds, $profile->organization_id, $currentSchoolId);
+            }
+        });
+
+        $session->load(['course:id,name', 'courses:id,name', 'attendanceGroup:id,name']);
         $session->stats = $session->getAttendanceStats();
 
         // Log attendance session update
@@ -345,30 +438,55 @@ class CourseAttendanceSessionController extends Controller
         }
 
         $request->validate([
-            'course_id' => 'required|uuid|exists:short_term_courses,id',
+            'course_id' => 'required_without:session_id|nullable|uuid|exists:short_term_courses,id',
+            'session_id' => 'nullable|uuid|exists:course_attendance_sessions,id',
             'attendance_group_id' => 'nullable|uuid',
         ]);
 
-        // Verify course belongs to user's organization
-        $course = ShortTermCourse::where('organization_id', $profile->organization_id)
-            ->where('school_id', $currentSchoolId)
-            ->whereNull('deleted_at')
-            ->find($request->course_id);
+        $courseIds = [];
+        $groupId = $request->input('attendance_group_id');
 
-        if (! $course) {
+        if ($request->filled('session_id')) {
+            $session = CourseAttendanceSession::where('organization_id', $profile->organization_id)
+                ->where('school_id', $currentSchoolId)
+                ->whereNull('deleted_at')
+                ->find($request->session_id);
+
+            if (! $session) {
+                return response()->json(['error' => 'Session not found'], 404);
+            }
+
+            $courseIds = $this->resolveSessionCourseIds($session);
+            if (count($courseIds) === 1 && $session->attendance_group_id && ! $request->filled('attendance_group_id')) {
+                $groupId = $session->attendance_group_id;
+            }
+        } else {
+            $course = ShortTermCourse::where('organization_id', $profile->organization_id)
+                ->where('school_id', $currentSchoolId)
+                ->whereNull('deleted_at')
+                ->find($request->course_id);
+
+            if (! $course) {
+                return response()->json(['error' => 'Course not found'], 404);
+            }
+
+            $courseIds = [$course->id];
+        }
+
+        if ($courseIds === []) {
             return response()->json(['error' => 'Course not found'], 404);
         }
 
         $studentsQuery = CourseStudent::where('organization_id', $profile->organization_id)
             ->where('school_id', $currentSchoolId)
-            ->where('course_id', $request->course_id)
+            ->whereIn('course_id', $courseIds)
             ->where('completion_status', 'enrolled')
             ->whereNull('deleted_at');
 
-        if ($request->filled('attendance_group_id')) {
+        if ($groupId && count($courseIds) === 1) {
             $group = $this->findAttendanceGroupForCourse(
-                $request->attendance_group_id,
-                $course->id,
+                $groupId,
+                $courseIds[0],
                 $profile->organization_id,
                 $currentSchoolId
             );
@@ -381,7 +499,8 @@ class CourseAttendanceSessionController extends Controller
         }
 
         $students = $studentsQuery
-            ->select(['id', 'admission_no', 'card_number', 'full_name', 'father_name', 'picture_path'])
+            ->select(['id', 'course_id', 'admission_no', 'card_number', 'full_name', 'father_name', 'picture_path'])
+            ->with('course:id,name')
             ->orderBy('full_name')
             ->get();
 
@@ -423,13 +542,27 @@ class CourseAttendanceSessionController extends Controller
             'records.*.note' => 'nullable|string',
         ]);
 
+        $courseIds = $this->resolveSessionCourseIds($session);
+        $requestedIds = collect($validated['records'])->pluck('course_student_id')->unique()->values();
+        $students = CourseStudent::where('organization_id', $profile->organization_id)
+            ->where('school_id', $currentSchoolId)
+            ->whereIn('course_id', $courseIds)
+            ->whereIn('id', $requestedIds)
+            ->where('completion_status', 'enrolled')
+            ->whereNull('deleted_at')
+            ->get()
+            ->keyBy('id');
+
+        if ($students->count() !== $requestedIds->count()) {
+            return response()->json(['error' => 'One or more students are not enrolled in the selected courses'], 422);
+        }
+
         if ($session->attendance_group_id) {
             $memberIds = $this->attendanceGroupMemberIds(
                 $session->attendance_group_id,
                 $profile->organization_id,
                 $currentSchoolId
             );
-            $requestedIds = collect($validated['records'])->pluck('course_student_id');
             if ($requestedIds->diff($memberIds)->isNotEmpty()) {
                 return response()->json(['error' => 'One or more students are not in this attendance group'], 422);
             }
@@ -438,6 +571,7 @@ class CourseAttendanceSessionController extends Controller
         $created = [];
 
         foreach ($validated['records'] as $record) {
+            $student = $students->get($record['course_student_id']);
             $created[] = CourseAttendanceRecord::updateOrCreate(
                 [
                     'attendance_session_id' => $session->id,
@@ -446,7 +580,7 @@ class CourseAttendanceSessionController extends Controller
                 [
                     'organization_id' => $profile->organization_id,
                     'school_id' => $currentSchoolId,
-                    'course_id' => $session->course_id,
+                    'course_id' => $student->course_id,
                     'status' => $record['status'],
                     'entry_method' => 'manual',
                     'marked_at' => now(),
@@ -498,11 +632,11 @@ class CourseAttendanceSessionController extends Controller
 
         $searchTerm = trim($validated['code']);
         $status = $validated['status'] ?? 'present';
+        $courseIds = $this->resolveSessionCourseIds($session);
 
-        // Find student by card_number or admission_no
         $student = CourseStudent::where('organization_id', $profile->organization_id)
             ->where('school_id', $currentSchoolId)
-            ->where('course_id', $session->course_id)
+            ->whereIn('course_id', $courseIds)
             ->where('completion_status', 'enrolled')
             ->whereNull('deleted_at')
             ->where(function ($q) use ($searchTerm) {
@@ -535,7 +669,7 @@ class CourseAttendanceSessionController extends Controller
             [
                 'organization_id' => $profile->organization_id,
                 'school_id' => $currentSchoolId,
-                'course_id' => $session->course_id,
+                'course_id' => $student->course_id,
                 'status' => $status,
                 'entry_method' => 'barcode',
                 'marked_at' => now(),
@@ -611,7 +745,7 @@ class CourseAttendanceSessionController extends Controller
         }
 
         $session->close((string) $user->id);
-        $session->load('course:id,name');
+        $session->load(['course:id,name', 'courses:id,name']);
         $session->stats = $session->getAttendanceStats();
 
         return response()->json($session);
@@ -647,10 +781,11 @@ class CourseAttendanceSessionController extends Controller
             return response()->json(['error' => 'Session not found'], 404);
         }
 
-        // Get all enrolled students for the course
+        $courseIds = $this->resolveSessionCourseIds($session);
+
         $enrolledStudentsQuery = CourseStudent::where('organization_id', $profile->organization_id)
             ->where('school_id', $currentSchoolId)
-            ->where('course_id', $session->course_id)
+            ->whereIn('course_id', $courseIds)
             ->where('completion_status', 'enrolled')
             ->whereNull('deleted_at');
 
@@ -664,7 +799,8 @@ class CourseAttendanceSessionController extends Controller
         }
 
         $enrolledStudents = $enrolledStudentsQuery
-            ->select(['id', 'full_name', 'father_name', 'card_number', 'admission_no'])
+            ->select(['id', 'course_id', 'full_name', 'father_name', 'card_number', 'admission_no'])
+            ->with('course:id,name')
             ->orderBy('full_name')
             ->get();
 
@@ -680,6 +816,8 @@ class CourseAttendanceSessionController extends Controller
 
             return [
                 'course_student_id' => $student->id,
+                'course_id' => $student->course_id,
+                'course_name' => $student->course?->name,
                 'student_name' => $student->full_name,
                 'father_name' => $student->father_name,
                 'card_number' => $student->card_number,
@@ -838,5 +976,66 @@ class CourseAttendanceSessionController extends Controller
             ->where('organization_id', $organizationId)
             ->where('school_id', $schoolId)
             ->pluck('course_student_id');
+    }
+
+    /**
+     * @param  array<int, string>|null  $courseIds
+     * @return array<int, string>
+     */
+    private function normalizeCourseIds(?array $courseIds, ?string $courseId): array
+    {
+        $ids = [];
+        if (is_array($courseIds) && $courseIds !== []) {
+            $ids = $courseIds;
+        } elseif (is_string($courseId) && $courseId !== '') {
+            $ids = [$courseId];
+        }
+
+        $unique = [];
+        foreach ($ids as $id) {
+            if (is_string($id) && $id !== '' && ! in_array($id, $unique, true)) {
+                $unique[] = $id;
+            }
+        }
+
+        return $unique;
+    }
+
+    /**
+     * @param  array<int, string>  $courseIds
+     */
+    private function syncSessionCourses(
+        CourseAttendanceSession $session,
+        array $courseIds,
+        string $organizationId,
+        string $schoolId
+    ): void {
+        $now = now();
+        $pivot = [];
+        foreach ($courseIds as $id) {
+            $pivot[$id] = [
+                'organization_id' => $organizationId,
+                'school_id' => $schoolId,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        $session->courses()->sync($pivot);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function resolveSessionCourseIds(CourseAttendanceSession $session): array
+    {
+        $ids = $session->courses()->pluck('short_term_courses.id')->all();
+        $ids = array_values(array_filter($ids, fn ($id) => is_string($id) && $id !== ''));
+
+        if ($ids !== []) {
+            return $ids;
+        }
+
+        return $session->course_id ? [(string) $session->course_id] : [];
     }
 }

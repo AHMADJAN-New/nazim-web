@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
@@ -63,6 +64,19 @@ class CourseAttendanceSession extends Model
     public function course()
     {
         return $this->belongsTo(ShortTermCourse::class, 'course_id');
+    }
+
+    public function courses(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            ShortTermCourse::class,
+            'course_attendance_session_courses',
+            'course_attendance_session_id',
+            'course_id'
+        )
+            ->whereNull('course_attendance_session_courses.deleted_at')
+            ->withPivot(['organization_id', 'school_id'])
+            ->withTimestamps();
     }
 
     public function attendanceGroup(): BelongsTo

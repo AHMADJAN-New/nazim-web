@@ -99,6 +99,7 @@ export default {
     translations: "Translations",
     phoneBook: "Phone Book",
     markAttendance: "Mark Attendance",
+    combinedAttendance: "Combined Attendance",
     courseCertificates: "Course Certificates",
     leaveReports: "Leave Reports",
     leaveApprovals: "Approve / Reject",

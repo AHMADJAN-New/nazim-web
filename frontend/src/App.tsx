@@ -141,6 +141,7 @@ import {
   AttendanceReports,
   AttendanceTotalsReports,
   AttendanceTotalsInsights,
+  CombinedAttendance,
   UserManagement,
   UserProfile,
   UserSettings,
@@ -237,8 +238,8 @@ import {
   ActivityLogsPage
 } from "@/components/LazyComponents";
 import { PermissionGuard } from "@/components/PermissionGuard";
-import { PermissionRoute } from "@/components/PermissionRoute";
 import { AnyPermissionRoute } from "@/components/AnyPermissionRoute";
+import { PermissionRoute } from "@/components/PermissionRoute";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { HostelPermissionGuard } from "@/components/HostelPermissionGuard";
 import { PersistentLayout } from "@/components/layout/PersistentLayout";
@@ -1648,6 +1649,13 @@ const App = () => (
                           <AttendancePage />
                         </Suspense>
                       </PermissionRoute>
+                    } />
+                    <Route path="/attendance/combined" element={
+                      <AnyPermissionRoute permissions={['attendance_sessions.read', 'course_attendance.read']}>
+                        <Suspense fallback={<PageSkeleton />}>
+                          <CombinedAttendance />
+                        </Suspense>
+                      </AnyPermissionRoute>
                     } />
                     <Route path="/attendance/marking" element={
                       <PermissionRoute permission="attendance_sessions.read">

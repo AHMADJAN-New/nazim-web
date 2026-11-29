@@ -201,6 +201,43 @@ export const useLibraryLoans = (openOnly?: boolean) => {
     },
     enabled: !!user && !profileLoading && !isEventUser, // Disable for event users and wait for profile
     staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+};
+
+export const useCreateLibraryDistribution = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: Parameters<typeof libraryLoansApi.createGroup>[0]) => libraryLoansApi.createGroup(data),
+    onSuccess: async () => {
+      showToast.success('toast.library.distributionCreated');
+      await qc.invalidateQueries({ queryKey: ['library-books'] });
+      await qc.invalidateQueries({ queryKey: ['library-loans'] });
+      await qc.invalidateQueries({ queryKey: ['library-due-soon'] });
+      await qc.refetchQueries({ queryKey: ['library-books'] });
+      await qc.refetchQueries({ queryKey: ['library-loans'] });
+    },
+    onError: (error: Error) => {
+      showToast.error(error.message || 'toast.library.distributionCreateFailed');
+    },
+  });
+};
+
+export const useUpdateLibraryDistribution = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...data }: { id: string } & Parameters<typeof libraryLoansApi.updateGroup>[1]) =>
+      libraryLoansApi.updateGroup(id, data),
+    onSuccess: async () => {
+      showToast.success('toast.library.distributionUpdated');
+      await qc.invalidateQueries({ queryKey: ['library-loans'] });
+      await qc.invalidateQueries({ queryKey: ['library-books'] });
+      await qc.invalidateQueries({ queryKey: ['library-due-soon'] });
+      await qc.refetchQueries({ queryKey: ['library-loans'] });
+    },
+    onError: (error: Error) => {
+      showToast.error(error.message || 'toast.library.distributionUpdateFailed');
+    },
   });
 };
 
@@ -227,6 +264,8 @@ export const useUpdateLibraryLoan = () => {
       loan_date: string;
       student_id?: string | null;
       staff_id?: string | null;
+      course_student_id?: string | null;
+      serial_number?: string | null;
       due_date?: string | null;
       deposit_amount?: number;
     }),

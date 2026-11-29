@@ -12,6 +12,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BuildingController;
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\ClassController;
+use App\Http\Controllers\CombinedAttendanceScanController;
 use App\Http\Controllers\ClassSubjectController;
 use App\Http\Controllers\ClassSubjectTemplateController;
 use App\Http\Controllers\CombinedExamResultCardController;
@@ -1200,6 +1201,7 @@ Route::middleware(['auth:sanctum', 'organization', 'subscription:read'])->group(
             Route::post('/attendance-sessions/{id}/close', [AttendanceSessionController::class, 'close']);
             Route::post('/attendance-sessions/{id}/records', [AttendanceSessionController::class, 'markRecords']);
             Route::post('/attendance-sessions/{id}/scan', [AttendanceSessionController::class, 'scan']);
+            Route::post('/attendance/combined-scan', [CombinedAttendanceScanController::class, 'store']);
             Route::post('/attendance-sessions', [AttendanceSessionController::class, 'store']);
             Route::put('/attendance-sessions/{attendance_session}', [AttendanceSessionController::class, 'update']);
             Route::delete('/attendance-sessions/{attendance_session}', [AttendanceSessionController::class, 'destroy']);
@@ -1232,6 +1234,8 @@ Route::middleware(['auth:sanctum', 'organization', 'subscription:read'])->group(
                 Route::post('/library-copies', [LibraryCopyController::class, 'store']);
                 Route::put('/library-copies/{id}', [LibraryCopyController::class, 'update']);
                 Route::delete('/library-copies/{id}', [LibraryCopyController::class, 'destroy']);
+                Route::post('/library-loans/groups', [LibraryLoanController::class, 'storeGroup']);
+                Route::put('/library-loans/groups/{id}', [LibraryLoanController::class, 'updateGroup']);
                 Route::post('/library-loans', [LibraryLoanController::class, 'store']);
                 Route::put('/library-loans/{id}', [LibraryLoanController::class, 'update']);
                 Route::delete('/library-loans/{id}', [LibraryLoanController::class, 'destroy']);

@@ -93,6 +93,7 @@ export const AttendanceMarking = lazy(() => import('@/pages/AttendanceMarking').
 export const AttendanceReports = lazy(() => import('@/pages/AttendanceReports'));
 export const AttendanceTotalsReports = lazy(() => import('@/pages/AttendanceTotalsReports'));
 export const AttendanceTotalsInsights = lazy(() => import('@/pages/AttendanceTotalsInsights'));
+export const CombinedAttendance = lazy(() => import('@/pages/CombinedAttendance'));
 export const UserManagement = lazy(() => import('@/components/admin/UserManagement').then(module => ({ default: module.UserManagement })));
 export const Library = lazy(() => import('@/pages/Library'));
 export const LibraryCategories = lazy(() => import('@/pages/LibraryCategories'));

@@ -463,7 +463,11 @@ export default {
       loanUpdated: "د کتاب امانت په بریالیتوب سره تازه شو",
       loanUpdateFailed: "د کتاب امانت تازه کول ناکام شول",
       loanDeleted: "د کتاب امانت په بریالیتوب سره ړنګ شو",
-      loanDeleteFailed: "د کتاب امانت ړنګول ناکام شول"
+      loanDeleteFailed: "د کتاب امانت ړنګول ناکام شول",
+      distributionCreated: "ویش په بریالیتوب سره خوندي شو",
+      distributionCreateFailed: "د ویش خوندي کول ناکام شول",
+      distributionUpdated: "ویش په بریالیتوب سره تازه شو",
+      distributionUpdateFailed: "د ویش تازه کول ناکام شول"
     },
     limitOverrideAdded: "محدودیت زیاتول اضافه شول",
     licenseSigned: "جواز په بریالیتوب سره لاسلیک شو",

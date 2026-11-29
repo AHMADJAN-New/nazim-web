@@ -99,6 +99,7 @@ export default {
     translations: "ژباړې",
     phoneBook: "د تلیفون کتاب",
     markAttendance: "حاضري واخلئ ",
+    combinedAttendance: "ګډه حاضري",
     courseCertificates: "د دوره/ کورس سندونه",
     leaveReports: "د رخصتۍ راپورونه",
     leaveApprovals: "تصویب او رد",

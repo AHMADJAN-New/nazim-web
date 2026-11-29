@@ -93,6 +93,7 @@ export default {
     translations: "الترجمات",
     phoneBook: "دفتر الهاتف",
     markAttendance: "تسجيل الحضور",
+    combinedAttendance: "الحضور المجمّع",
     courseCertificates: "شهادات الدورة",
     leaveReports: "تقارير الإجازات",
     leaveApprovals: "الموافقة والرفض",

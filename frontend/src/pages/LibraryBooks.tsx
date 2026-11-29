@@ -1142,7 +1142,11 @@ function BookHistoryPanel({ bookId, allLoans }: { bookId: string; allLoans?: Lib
                                         </Label>
                                         <p className="font-medium leading-snug">{borrowerName}</p>
                                         <p className="text-xs text-muted-foreground">
-                                            {loan.student_id ? t('library.borrowerTypeStudent') : t('library.borrowerTypeStaff')}
+                                            {loan.course_student_id
+                                                ? t('library.borrowerTypeCourseStudent')
+                                                : loan.student_id
+                                                  ? t('library.borrowerTypeStudent')
+                                                  : t('library.borrowerTypeStaff')}
                                         </p>
                                     </div>
                                     <div className="space-y-1">

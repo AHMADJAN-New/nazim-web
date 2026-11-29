@@ -99,6 +99,7 @@ export default {
     translations: "ترجمات",
     phoneBook: "دفتر تلفون",
     markAttendance: "ثبت حاضري",
+    combinedAttendance: "حاضري یکجا",
     courseCertificates: "تصدیق‌نامه‌های کورس",
     leaveReports: "گزارشات رخصتی",
     leaveApprovals: "تأیید و رد",

@@ -97,7 +97,7 @@ const hasSearchMatch = (value: string | null | undefined, term: string) =>
 
 const localeFromLanguage = (lang: string) => (lang === 'en' ? 'en-US' : `${lang}-001`);
 
-export default function AttendanceMarking() {
+export default function AttendanceMarking({ embedded = false }: { embedded?: boolean }) {
   const { t, language } = useLanguage();
   const locale = localeFromLanguage(language);
   const [searchParams] = useSearchParams();
@@ -952,7 +952,7 @@ export default function AttendanceMarking() {
   );
 
   return (
-    <div className="container mx-auto p-3 md:p-5 max-w-7xl overflow-x-hidden space-y-4">
+    <div className={embedded ? 'w-full overflow-x-hidden space-y-4' : 'container mx-auto p-3 md:p-5 max-w-7xl overflow-x-hidden space-y-4'}>
 
       {/* ── Top bar: title + session selector + close action ── */}
       <div className="rounded-2xl border bg-card shadow-sm overflow-hidden">
@@ -964,7 +964,7 @@ export default function AttendanceMarking() {
             </div>
             <div>
               <h1 className="font-semibold text-base leading-tight">
-                {t('dashboard.markAttendance') || 'Mark Attendance'}
+                {embedded ? t('attendanceCombined.classSection') : (t('dashboard.markAttendance') || 'Mark Attendance')}
               </h1>
               {!sessionsLoading && filteredSessions.length > 0 && (
                 <p className="text-xs text-muted-foreground">

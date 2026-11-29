@@ -1,32 +1,17 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { format } from 'date-fns';
-import { Plus, Search, BookCheck, RefreshCw, Calendar, User, X, Minus, Pencil, Trash2 } from 'lucide-react';
-import { useState, useMemo, useEffect } from 'react';
-import { useForm, Controller, FormProvider } from 'react-hook-form';
-
+import { Plus, Search, BookCheck, RefreshCw, Calendar, User, X, Pencil, Trash2 } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { useForm, Controller, FormProvider, useFieldArray } from 'react-hook-form';
 import * as z from 'zod';
+
 import { FilterPanel } from '@/components/layout/FilterPanel';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { useLibraryLoans, useCreateLibraryLoan, useReturnLibraryLoan, useUpdateLibraryLoan, useDeleteLibraryLoan } from '@/hooks/useLibrary';
-import { useLibraryBooks } from '@/hooks/useLibrary';
-import { useLibraryCategories } from '@/hooks/useLibraryCategories';
-import { useStudentAdmissions } from '@/hooks/useStudentAdmissions';
-import { useStaff } from '@/hooks/useStaff';
-import { useProfile } from '@/hooks/useProfiles';
-import type { LibraryBook, LibraryLoan } from '@/types/domain/library';
-import { useHasPermission } from '@/hooks/usePermissions';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
+import { CalendarFormField } from '@/components/ui/calendar-form-field';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Combobox } from '@/components/ui/combobox';
 import {
     Dialog,
     DialogContent,
@@ -35,50 +20,195 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Combobox } from '@/components/ui/combobox';
-import { useLanguage } from '@/hooks/useLanguage';
-
-
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { LoadingSpinner } from '@/components/ui/loading';
-
-import { toast } from 'sonner';
-
-import { CalendarFormField } from '@/components/ui/calendar-form-field';
-import { formatDate, formatDateTime } from '@/lib/utils';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import { useCourseStudents } from '@/hooks/useCourseStudents';
+import { useLanguage } from '@/hooks/useLanguage';
+import {
+    useLibraryLoans,
+    useLibraryBooks,
+    useCreateLibraryDistribution,
+    useUpdateLibraryDistribution,
+    useUpdateLibraryLoan,
+    useReturnLibraryLoan,
+    useDeleteLibraryLoan,
+} from '@/hooks/useLibrary';
+import { useLibraryCategories } from '@/hooks/useLibraryCategories';
+import { useHasPermission } from '@/hooks/usePermissions';
+import { useProfile } from '@/hooks/useProfiles';
+import { useStaff } from '@/hooks/useStaff';
+import { useStudentAdmissions } from '@/hooks/useStudentAdmissions';
+import type { TranslationKey } from '@/lib/translations/keys.generated';
+import { showToast } from '@/lib/toast';
+import { formatDate } from '@/lib/utils';
+import type { CourseStudent } from '@/types/domain/courseStudent';
+import type { LibraryBook, LibraryBorrowerType, LibraryCopy, LibraryLoan } from '@/types/domain/library';
 
 const defaultLoanDate = format(new Date(), 'yyyy-MM-dd');
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const bookLineSchema = z.object({
+    loan_id: z.string().uuid().nullable(),
+    book_id: z.string().uuid(),
+    book_copy_id: z.string().uuid(),
+    serial_number: z.string().max(100).optional().nullable(),
+    deposit_amount: z.number().min(0),
+});
 
 const loanSchema = z.object({
-    book_id: z.string().uuid('Book is required'),
-    borrower_type: z.enum(['student', 'staff']),
-    student_id: z.string().optional().nullable(),
-    staff_id: z.string().optional().nullable(),
-    loan_date: z.string().min(1, 'Loan date is required'),
-    due_date: z.string().optional().nullable(),
-    deposit_amount: z.number().min(0).default(0),
-}).refine(
-    (data) => {
-        if (data.borrower_type === 'student') {
-            const studentId = data.student_id;
-            return !!studentId && studentId !== '' && z.string().uuid().safeParse(studentId).success;
-        } else {
-            const staffId = data.staff_id;
-            return !!staffId && staffId !== '' && z.string().uuid().safeParse(staffId).success;
-        }
-    },
-    {
-        message: 'Borrower is required',
-        path: ['student_id'],
+    borrower_type: z.enum(['student', 'staff', 'course_student']),
+    student_id: z.string().nullable().optional(),
+    staff_id: z.string().nullable().optional(),
+    course_student_id: z.string().nullable().optional(),
+    loan_date: z.string().min(1, 'library.loanDate'),
+    due_date: z.string().nullable().optional(),
+    books: z.array(bookLineSchema).min(1, 'library.bookLinesEmpty'),
+}).superRefine((data, ctx) => {
+    const idForType = data.borrower_type === 'student'
+        ? data.student_id
+        : data.borrower_type === 'staff'
+            ? data.staff_id
+            : data.course_student_id;
+    const field = data.borrower_type === 'student'
+        ? 'student_id'
+        : data.borrower_type === 'staff'
+            ? 'staff_id'
+            : 'course_student_id';
+    if (!idForType || !z.string().uuid().safeParse(idForType).success) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'library.borrowerRequired',
+            path: [field],
+        });
     }
-);
+});
 
 type LoanFormData = z.infer<typeof loanSchema>;
 
-const findAvailableCopy = (book: LibraryBook) => {
-    return Array.isArray(book.copies) ? book.copies.find((copy) => copy.status === 'available') : null;
+type DistributionGroupRow = {
+    key: string;
+    borrowerType: LibraryBorrowerType;
+    borrowerName: string;
+    loanDate: string;
+    dueDate: string | null;
+    overdue: boolean;
+    loans: LibraryLoan[];
+    guaranteeSum: number;
 };
+
+function groupKeyOf(loan: LibraryLoan): string {
+    if (loan.distribution_group_id) {
+        return loan.distribution_group_id;
+    }
+    const date = (loan.loan_date || '').slice(0, 10);
+    return `legacy:${loan.student_id ?? ''}:${loan.staff_id ?? ''}:${loan.course_student_id ?? ''}:${date}`;
+}
+
+function borrowerTypeOf(loan: LibraryLoan): LibraryBorrowerType {
+    if (loan.course_student_id || loan.distribution_group?.borrower_type === 'course_student') {
+        return 'course_student';
+    }
+    if (loan.student_id) {
+        return 'student';
+    }
+    if (loan.staff_id || loan.distribution_group?.borrower_type === 'staff') {
+        return 'staff';
+    }
+    return loan.distribution_group?.borrower_type ?? 'student';
+}
+
+function bookPrice(book?: LibraryBook | null): number {
+    if (!book || book.price === null || book.price === undefined) return 0;
+    const price = typeof book.price === 'string' ? parseFloat(book.price) : book.price;
+    return Number.isFinite(price) ? price : 0;
+}
+
+function formatAmount(value: number): string {
+    return Number.isFinite(value) ? value.toFixed(2) : '0.00';
+}
+
+function bookCategoryName(book?: LibraryBook | null): string | null {
+    if (!book?.category) return null;
+    if (typeof book.category === 'string') return book.category;
+    return book.category.name ?? null;
+}
+
+function BookChips({ loans, unknownLabel }: { loans: LibraryLoan[]; unknownLabel: string }) {
+    return (
+        <div className="flex flex-wrap gap-1.5">
+            {loans.map((loan) => {
+                const marker = loan.serial_number || loan.copy?.copy_code;
+                return (
+                    <span
+                        key={loan.id}
+                        className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1 text-sm"
+                    >
+                        <span className="truncate">
+                            {loan.book?.title || unknownLabel}
+                        </span>
+                        {marker && (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                                {marker}
+                            </span>
+                        )}
+                    </span>
+                );
+            })}
+        </div>
+    );
+}
+
+function borrowerExtra(loan?: LibraryLoan): { fatherName: string | null; admissionNo: string | null } {
+    if (!loan) return { fatherName: null, admissionNo: null };
+    const type = borrowerTypeOf(loan);
+    if (type === 'course_student') {
+        return {
+            fatherName: loan.course_student?.father_name ?? null,
+            admissionNo: loan.course_student?.admission_no ?? null,
+        };
+    }
+    if (type === 'student') {
+        return {
+            fatherName: loan.student?.father_name ?? null,
+            admissionNo: loan.student?.admission_no ?? null,
+        };
+    }
+    return { fatherName: loan.staff?.father_name ?? null, admissionNo: null };
+}
+
+function toDateInput(value?: string | null): string | null {
+    return value ? value.slice(0, 10) : null;
+}
+
+function nextAvailableCopy(book: LibraryBook | undefined, usedCopyIds: Set<string>): LibraryCopy | null {
+    if (!book || !Array.isArray(book.copies)) return null;
+    return book.copies.find((copy) => {
+        const status = (copy.status || '').toLowerCase();
+        return status === 'available' && !!copy.id && UUID_RE.test(copy.id) && !usedCopyIds.has(copy.id);
+    }) ?? null;
+}
+
+function emptyForm(): LoanFormData {
+    return {
+        borrower_type: 'student',
+        student_id: null,
+        staff_id: null,
+        course_student_id: null,
+        loan_date: defaultLoanDate,
+        due_date: null,
+        books: [],
+    };
+}
 
 export default function LibraryDistribution() {
     const { t } = useLanguage();
@@ -89,12 +219,16 @@ export default function LibraryDistribution() {
     const [isReturnDialogOpen, setIsReturnDialogOpen] = useState(false);
     const [isDeleteLoanDialogOpen, setIsDeleteLoanDialogOpen] = useState(false);
     const [selectedLoan, setSelectedLoan] = useState<LibraryLoan | null>(null);
-    const [editingLoan, setEditingLoan] = useState<LibraryLoan | null>(null);
     const [loanToDelete, setLoanToDelete] = useState<LibraryLoan | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [borrowerFilter, setBorrowerFilter] = useState<string>('all');
     const [categoryFilter, setCategoryFilter] = useState<string>('');
-    const [copiesToIssue, setCopiesToIssue] = useState<number>(1);
+    const [isEditing, setIsEditing] = useState(false);
+    const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+    const [draftBookId, setDraftBookId] = useState('');
+    const [draftSerial, setDraftSerial] = useState('');
+    const [lineMeta, setLineMeta] = useState<Record<string, { title: string; copyCode: string }>>({});
+    const [detailGroupKey, setDetailGroupKey] = useState<string | null>(null);
 
     const { data: profile } = useProfile();
     const { data: openLoans, isLoading: loansLoading } = useLibraryLoans(true);
@@ -103,30 +237,28 @@ export default function LibraryDistribution() {
     const { data: studentAdmissions } = useStudentAdmissions(profile?.organization_id, false, {
         enrollment_status: 'active',
     });
-    // Extract students from admissions
     const students = useMemo(() => {
         if (!studentAdmissions || !Array.isArray(studentAdmissions)) return [];
         return studentAdmissions
-            .map(admission => admission.student)
+            .map((admission) => admission.student)
             .filter((student): student is NonNullable<typeof student> => student !== null && student !== undefined);
     }, [studentAdmissions]);
     const { data: staff } = useStaff();
-    const createLoan = useCreateLibraryLoan();
+    const { data: courseStudentsData } = useCourseStudents(undefined, false, isLoanDialogOpen);
+    const courseStudents = Array.isArray(courseStudentsData) ? courseStudentsData : [];
+
+    const createDistribution = useCreateLibraryDistribution();
+    const updateDistribution = useUpdateLibraryDistribution();
     const updateLoan = useUpdateLibraryLoan();
     const deleteLoan = useDeleteLibraryLoan();
     const returnLoan = useReturnLibraryLoan();
 
     const formMethods = useForm<LoanFormData>({
         resolver: zodResolver(loanSchema),
-        defaultValues: {
-            borrower_type: 'student',
-            loan_date: defaultLoanDate,
-            deposit_amount: 0,
-        },
+        defaultValues: emptyForm(),
     });
 
     const {
-        register,
         handleSubmit,
         reset,
         control,
@@ -134,39 +266,72 @@ export default function LibraryDistribution() {
         setValue,
         formState: { errors },
     } = formMethods;
-    
-    // Watch book_id to update deposit amount when book changes
-    const watchedBookId = watch('book_id');
 
+    const { fields, append, remove } = useFieldArray({ control, name: 'books' });
     const borrowerType = watch('borrower_type');
-    const selectedBookId = watch('book_id');
+    const watchedBooks = watch('books');
 
-    const availableBooks = useMemo(() => {
-        if (!Array.isArray(books)) return [];
-        let filtered = books.filter((book) => (book.available_copies ?? 0) > 0);
-        
-        // Filter by category if selected
-        if (categoryFilter) {
-            filtered = filtered.filter((book) => book.category_id === categoryFilter);
+    const errorText = (message?: string) => {
+        if (!message) return null;
+        if (message.startsWith('library.')) {
+            return t(message as TranslationKey);
         }
-        
-        return filtered;
-    }, [books, categoryFilter]);
+        return message;
+    };
+
+    const usedCopyIds = useMemo(
+        () => new Set((watchedBooks ?? []).map((line) => line.book_copy_id).filter(Boolean)),
+        [watchedBooks],
+    );
+
+    const guaranteeSum = useMemo(
+        () => (watchedBooks ?? []).reduce((sum, line) => sum + (Number(line.deposit_amount) || 0), 0),
+        [watchedBooks],
+    );
+
+    const resolveBorrowerName = (loan: LibraryLoan): string => {
+        const type = borrowerTypeOf(loan);
+        if (type === 'course_student') {
+            const listed = courseStudents.find((student) => student.id === loan.course_student_id);
+            return loan.course_student?.full_name || listed?.fullName || t('library.unknownBorrower');
+        }
+        if (type === 'student') {
+            const listed = students.find((student) => student.id === loan.student_id);
+            return loan.student?.full_name || listed?.fullName || t('library.unknownBorrower');
+        }
+        const listedStaff = staff?.find((member) => member.id === loan.staff_id);
+        const staffFromLoan = [loan.staff?.first_name, loan.staff?.father_name].filter(Boolean).join(' ').trim();
+        return staffFromLoan || listedStaff?.fullName || t('library.unknownBorrower');
+    };
+
+    const borrowerTypeLabel = (type: LibraryBorrowerType) => {
+        if (type === 'course_student') return t('library.borrowerTypeCourseStudent');
+        if (type === 'staff') return t('library.borrowerTypeStaff');
+        return t('library.borrowerTypeStudent');
+    };
 
     const bookOptions = useMemo(() => {
-        if (!Array.isArray(availableBooks) || availableBooks.length === 0) {
-            return [];
-        }
-        return availableBooks.map((book) => {
-            const categoryName = Array.isArray(categories) 
-                ? categories.find(c => c.id === book.category_id)?.name 
-                : book.category?.name || '';
-            return {
+        if (!Array.isArray(books)) return [];
+        return books.flatMap((book) => {
+            if (categoryFilter && book.category_id !== categoryFilter) return [];
+            const freeCopies = Array.isArray(book.copies)
+                ? book.copies.filter((copy) => {
+                    const status = (copy.status || '').toLowerCase();
+                    return status === 'available' && !!copy.id && UUID_RE.test(copy.id) && !usedCopyIds.has(copy.id);
+                }).length
+                : 0;
+            if (freeCopies === 0) return [];
+            const categoryName = Array.isArray(categories)
+                ? categories.find((category) => category.id === book.category_id)?.name
+                : (typeof book.category === 'object' ? book.category?.name : undefined);
+            const author = book.author ? ` ${t('library.viewByAuthor', { author: book.author })}` : '';
+            const categoryLabel = categoryName ? ` [${categoryName}]` : '';
+            return [{
                 value: book.id,
-                label: `${book.title}${book.author ? ` by ${book.author}` : ''}${categoryName ? ` [${categoryName}]` : ''} (${book.available_copies ?? 0} available)`,
-            };
+                label: `${book.title}${author}${categoryLabel} (${freeCopies})`,
+            }];
         });
-    }, [availableBooks, categories]);
+    }, [books, categories, categoryFilter, t, usedCopyIds]);
 
     const studentOptions = useMemo(() => {
         if (!Array.isArray(students)) return [];
@@ -193,242 +358,268 @@ export default function LibraryDistribution() {
         if (!Array.isArray(staff)) return [];
         return staff.map((member) => ({
             value: member.id,
-            label: member.fullName || (member as any).name || 'Unknown',
+            label: member.fullName || t('library.unknownBorrower'),
         }));
-    }, [staff]);
+    }, [staff, t]);
 
-    const selectedBook = useMemo(() => {
-        if (!selectedBookId || !Array.isArray(books)) return null;
-        return books.find((b) => b.id === selectedBookId) || null;
-    }, [selectedBookId, books]);
-
-    const availableCopies = useMemo(() => {
-        if (!selectedBook) return [];
-        
-        if (!Array.isArray(selectedBook.copies)) {
-            return [];
-        }
-        
-        return selectedBook.copies.filter((copy) => {
-            // Filter for available copies and ensure they have valid UUIDs
-            const isAvailable = copy.status === 'available' || copy.status === 'Available';
-            const hasValidId = copy.id && typeof copy.id === 'string' && copy.id.trim() !== '';
-            
-            // Validate UUID format
-            if (hasValidId) {
-                const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-                return isAvailable && uuidRegex.test(copy.id);
-            }
-            
-            return false;
+    const courseStudentOptions = useMemo(() => {
+        const seen = new Set<string>();
+        return courseStudents.flatMap((student: CourseStudent) => {
+            if (!student.id || seen.has(student.id)) return [];
+            seen.add(student.id);
+            const admissionNumber = student.admissionNo?.trim();
+            const fatherName = student.fatherName?.trim();
+            const details = [
+                admissionNumber ? `${t('common.admissionNo')}: ${admissionNumber}` : null,
+                fatherName ? `${t('common.fatherName')}: ${fatherName}` : null,
+            ].filter((part): part is string => !!part);
+            return [{
+                value: student.id,
+                label: student.fullName,
+                description: details.length > 0 ? details.join(' · ') : undefined,
+                filterKeywords: [admissionNumber, fatherName].filter(Boolean).join(' '),
+            }];
         });
-    }, [selectedBook]);
-    
-    // Update deposit amount when book or copies change
-    useEffect(() => {
-        if (editingLoan) return;
-        if (selectedBook && selectedBook.price !== undefined && selectedBook.price !== null) {
-            const price = typeof selectedBook.price === 'string' 
-                ? parseFloat(selectedBook.price) 
-                : (typeof selectedBook.price === 'number' ? selectedBook.price : 0);
-            const totalAmount = price * copiesToIssue;
-            setValue('deposit_amount', isNaN(totalAmount) ? 0 : totalAmount);
-        }
-    }, [selectedBook, copiesToIssue, setValue, editingLoan]);
+    }, [courseStudents, t]);
 
-    const filteredLoans = useMemo(() => {
+    const distributionGroups = useMemo(() => {
         if (!Array.isArray(openLoans)) return [];
-        let filtered = openLoans;
-
-        // Remove duplicates based on loan ID
         const seenIds = new Set<string>();
-        filtered = filtered.filter((loan) => {
-            if (!loan.id) return false; // Skip loans without IDs
-            if (seenIds.has(loan.id)) return false; // Skip duplicates
+        let loans = openLoans.filter((loan) => {
+            if (!loan.id || seenIds.has(loan.id)) return false;
             seenIds.add(loan.id);
             return true;
         });
 
-        // Search filter
         if (searchQuery) {
             const query = searchQuery.toLowerCase();
-            filtered = filtered.filter(
-                (loan) =>
+            const matchingKeys = new Set<string>();
+            loans.forEach((loan) => {
+                const matches =
                     loan.book?.title?.toLowerCase().includes(query) ||
-                    loan.copy?.copy_code?.toLowerCase().includes(query)
-            );
-        }
-
-        // Borrower filter
-        if (borrowerFilter !== 'all') {
-            filtered = filtered.filter((loan) => {
-                if (borrowerFilter === 'student') return !!loan.student_id;
-                if (borrowerFilter === 'staff') return !!loan.staff_id;
-                return true;
+                    loan.copy?.copy_code?.toLowerCase().includes(query) ||
+                    loan.serial_number?.toLowerCase().includes(query) ||
+                    resolveBorrowerName(loan).toLowerCase().includes(query);
+                if (matches) matchingKeys.add(groupKeyOf(loan));
             });
+            loans = loans.filter((loan) => matchingKeys.has(groupKeyOf(loan)));
         }
 
-        return filtered;
-    }, [openLoans, searchQuery, borrowerFilter]);
+        if (borrowerFilter !== 'all') {
+            loans = loans.filter((loan) => borrowerTypeOf(loan) === borrowerFilter);
+        }
 
-    const handleOpenLoanDialog = () => {
-        setEditingLoan(null);
-        reset({
-            book_id: '',
-            borrower_type: 'student',
-            student_id: null,
-            staff_id: null,
-            loan_date: defaultLoanDate,
-            due_date: null,
-            deposit_amount: 0,
+        if (categoryFilter) {
+            const matchingKeys = new Set(
+                loans.filter((loan) => loan.book?.category_id === categoryFilter).map(groupKeyOf),
+            );
+            loans = loans.filter((loan) => matchingKeys.has(groupKeyOf(loan)));
+        }
+
+        const grouped = new Map<string, LibraryLoan[]>();
+        loans.forEach((loan) => {
+            const key = groupKeyOf(loan);
+            const current = grouped.get(key) ?? [];
+            current.push(loan);
+            grouped.set(key, current);
         });
-        setCopiesToIssue(1);
-        setIsLoanDialogOpen(true);
-    };
+
+        return Array.from(grouped.entries()).map(([key, groupLoans]): DistributionGroupRow => {
+            const first = groupLoans[0];
+            const dueDates = groupLoans
+                .map((loan) => loan.due_date)
+                .filter((value): value is string => !!value)
+                .sort();
+            return {
+                key,
+                borrowerType: borrowerTypeOf(first),
+                borrowerName: resolveBorrowerName(first),
+                loanDate: first.loan_date,
+                dueDate: dueDates[0] ?? null,
+                overdue: groupLoans.some((loan) => loan.due_date && new Date(loan.due_date) < new Date()),
+                loans: groupLoans,
+                guaranteeSum: groupLoans.reduce((sum, loan) => sum + (Number(loan.deposit_amount) || 0), 0),
+            };
+        }).sort((a, b) => a.borrowerName.localeCompare(b.borrowerName));
+    }, [openLoans, searchQuery, borrowerFilter, categoryFilter, students, staff, courseStudents, t]);
+
+    const detailGroup = useMemo(
+        () => distributionGroups.find((group) => group.key === detailGroupKey) ?? null,
+        [distributionGroups, detailGroupKey],
+    );
+
+    const borrowerFieldName = borrowerType === 'staff'
+        ? 'staff_id'
+        : borrowerType === 'course_student'
+            ? 'course_student_id'
+            : 'student_id';
+
+    const borrowerOptions = borrowerType === 'staff'
+        ? staffOptions
+        : borrowerType === 'course_student'
+            ? courseStudentOptions
+            : studentOptions;
+
+    const borrowerPlaceholder = borrowerType === 'staff'
+        ? t('library.selectStaff')
+        : borrowerType === 'course_student'
+            ? t('library.selectCourseStudent')
+            : t('library.selectStudent');
+
+    const borrowerSearchPlaceholder = borrowerType === 'staff'
+        ? t('library.searchStaff')
+        : borrowerType === 'course_student'
+            ? t('library.searchCourseStudents')
+            : t('library.searchStudents');
+
+    const borrowerEmptyText = borrowerType === 'staff'
+        ? t('library.noStaffAvailable')
+        : borrowerType === 'course_student'
+            ? t('library.noCourseStudentsAvailable')
+            : t('library.noStudentsAvailable');
 
     const handleCloseLoanDialog = () => {
         setIsLoanDialogOpen(false);
-        setEditingLoan(null);
-        reset({
-            book_id: '',
-            borrower_type: 'student',
-            student_id: null,
-            staff_id: null,
-            loan_date: defaultLoanDate,
-            due_date: null,
-            deposit_amount: 0,
+        setIsEditing(false);
+        setEditingGroupId(null);
+        setDraftBookId('');
+        setDraftSerial('');
+        setLineMeta({});
+        reset(emptyForm());
+    };
+
+    const handleOpenLoanDialog = () => {
+        setIsEditing(false);
+        setEditingGroupId(null);
+        setDraftBookId('');
+        setDraftSerial('');
+        setLineMeta({});
+        reset(emptyForm());
+        setIsLoanDialogOpen(true);
+    };
+
+    const handleEditGroup = (group: DistributionGroupRow) => {
+        const source = Array.isArray(openLoans) ? openLoans : [];
+        const loans = source.filter((loan) => groupKeyOf(loan) === group.key);
+        const first = loans[0];
+        if (!first) return;
+
+        const meta: Record<string, { title: string; copyCode: string }> = {};
+        const lines = loans.map((loan) => {
+            meta[loan.book_copy_id] = {
+                title: loan.book?.title || t('library.unknownBook'),
+                copyCode: loan.copy?.copy_code || '',
+            };
+            return {
+                loan_id: loan.id,
+                book_id: loan.book_id,
+                book_copy_id: loan.book_copy_id,
+                serial_number: loan.serial_number ?? '',
+                deposit_amount: Number(loan.deposit_amount) || 0,
+            };
         });
-        setCopiesToIssue(1);
+
+        setIsEditing(true);
+        setEditingGroupId(first.distribution_group_id ?? null);
+        setLineMeta(meta);
+        setDraftBookId('');
+        setDraftSerial('');
+        reset({
+            borrower_type: borrowerTypeOf(first),
+            student_id: first.student_id ?? null,
+            staff_id: first.staff_id ?? null,
+            course_student_id: first.course_student_id ?? null,
+            loan_date: toDateInput(first.loan_date) || defaultLoanDate,
+            due_date: toDateInput(first.due_date),
+            books: lines,
+        });
+        setIsLoanDialogOpen(true);
+    };
+
+    const handleAddBook = () => {
+        if (!draftBookId) {
+            showToast.error('library.bookRequired');
+            return;
+        }
+        const book = Array.isArray(books) ? books.find((item) => item.id === draftBookId) : undefined;
+        const copy = nextAvailableCopy(book, usedCopyIds);
+        if (!book || !copy) {
+            showToast.error('library.noAvailableCopyForBook');
+            return;
+        }
+        append({
+            loan_id: null,
+            book_id: book.id,
+            book_copy_id: copy.id,
+            serial_number: draftSerial.trim(),
+            deposit_amount: bookPrice(book),
+        });
+        setLineMeta((current) => ({
+            ...current,
+            [copy.id]: {
+                title: book.title || t('library.unknownBook'),
+                copyCode: copy.copy_code || '',
+            },
+        }));
+        setDraftBookId('');
+        setDraftSerial('');
     };
 
     const onSubmitLoan = async (data: LoanFormData) => {
-        let studentId: string | null = null;
-        let staffId: string | null = null;
+        const studentId = data.borrower_type === 'student' && data.student_id ? data.student_id : null;
+        const staffId = data.borrower_type === 'staff' && data.staff_id ? data.staff_id : null;
+        const courseStudentId = data.borrower_type === 'course_student' && data.course_student_id
+            ? data.course_student_id
+            : null;
 
-        if (data.borrower_type === 'student') {
-            studentId = data.student_id && data.student_id !== '' ? data.student_id : null;
-        } else {
-            staffId = data.staff_id && data.staff_id !== '' ? data.staff_id : null;
-        }
+        const payload = {
+            borrower_type: data.borrower_type,
+            student_id: studentId,
+            staff_id: staffId,
+            course_student_id: courseStudentId,
+            loan_date: data.loan_date,
+            due_date: data.due_date || null,
+            books: data.books.map((line) => ({
+                id: line.loan_id || undefined,
+                book_id: line.book_id,
+                book_copy_id: line.book_copy_id,
+                serial_number: line.serial_number?.trim() || null,
+                deposit_amount: Number(line.deposit_amount) || 0,
+            })),
+        };
 
-        if (!studentId && !staffId) {
-            toast.error('Please select a borrower');
-            return;
-        }
-
-        if (editingLoan) {
-            try {
-                await updateLoan.mutateAsync({
-                    id: editingLoan.id,
-                    student_id: studentId,
-                    staff_id: staffId,
-                    loan_date: data.loan_date,
-                    due_date: data.due_date || null,
-                    deposit_amount: data.deposit_amount || 0,
-                });
-                handleCloseLoanDialog();
-            } catch (error) {
-                if (import.meta.env.DEV) {
-                    console.error('Failed to update loan:', error);
-                }
-            }
-            return;
-        }
-
-        if (!selectedBook || availableCopies.length === 0) {
-            toast.error('No available copies for this book');
-            return;
-        }
-        
-        if (copiesToIssue > availableCopies.length) {
-            toast.error(`Only ${availableCopies.length} copies available. Cannot issue ${copiesToIssue} copies.`);
-            return;
-        }
-        
-        // Validate that all copies have valid UUIDs
-        const copiesToLoan = availableCopies.slice(0, copiesToIssue);
-        
-        // Validate each copy has a valid UUID
-        for (const copy of copiesToLoan) {
-            if (!copy.id) {
-                toast.error(`Copy ${copy.copy_code || 'unknown'} is missing an ID. Please refresh the page.`);
-                if (import.meta.env.DEV) {
-                    console.error('Copy without ID:', copy);
-                }
-                return;
-            }
-            
-            // Validate UUID format (basic check)
-            const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-            if (!uuidRegex.test(copy.id)) {
-                toast.error(`Copy ${copy.copy_code || copy.id} has an invalid ID format. Please refresh the page.`);
-                if (import.meta.env.DEV) {
-                    console.error('Copy with invalid UUID:', copy);
-                }
-                return;
-            }
-        }
-        
-        // Create loans for each copy sequentially to avoid race conditions
         try {
-            const results = [];
-            for (const copy of copiesToLoan) {
-                if (!copy.id) {
-                    toast.error(`Copy ${copy.copy_code || 'unknown'} has no ID`);
-                    continue;
+            if (editingGroupId) {
+                await updateDistribution.mutateAsync({ id: editingGroupId, ...payload });
+            } else if (isEditing) {
+                for (const line of payload.books.filter((line) => line.id)) {
+                    await updateLoan.mutateAsync({
+                        id: line.id as string,
+                        student_id: studentId,
+                        staff_id: staffId,
+                        course_student_id: courseStudentId,
+                        serial_number: line.serial_number,
+                        loan_date: payload.loan_date,
+                        due_date: payload.due_date,
+                        deposit_amount: line.deposit_amount,
+                    });
                 }
-                
-                const loanPayload = {
-                    book_id: data.book_id,
-                    book_copy_id: copy.id,
-                    student_id: studentId,
-                    staff_id: staffId,
-                    loan_date: data.loan_date,
-                    due_date: data.due_date || null,
-                    deposit_amount: data.deposit_amount || 0,
-                };
-                
-                const result = await createLoan.mutateAsync(loanPayload);
-                results.push(result);
-            }
-            
-            if (results.length === copiesToIssue) {
-                // Show custom success message for multiple copies
-                if (copiesToIssue > 1) {
-                    toast.success(`Successfully issued ${copiesToIssue} copies`);
+                const freshBooks = payload.books
+                    .filter((line) => !line.id)
+                    .map(({ id: _id, ...line }) => line);
+                if (freshBooks.length > 0) {
+                    await createDistribution.mutateAsync({ ...payload, books: freshBooks });
                 }
-                handleCloseLoanDialog();
             } else {
-                toast.warning(`Issued ${results.length} of ${copiesToIssue} copies. Some may have failed.`);
+                const freshBooks = payload.books.map(({ id: _id, ...line }) => line);
+                await createDistribution.mutateAsync({ ...payload, books: freshBooks });
             }
-        } catch (error: any) {
-            // Error toast is already shown by the hook
+            handleCloseLoanDialog();
+        } catch (error) {
             if (import.meta.env.DEV) {
-                console.error('Failed to issue copies:', error);
+                console.error('Failed to save library distribution:', error);
             }
         }
-    };
-
-    const handleReturn = (loan: LibraryLoan) => {
-        setSelectedLoan(loan);
-        setIsReturnDialogOpen(true);
-    };
-
-    const toDateInput = (value?: string | null) => (value ? value.slice(0, 10) : null);
-
-    const handleEditLoan = (loan: LibraryLoan) => {
-        setEditingLoan(loan);
-        reset({
-            book_id: loan.book_id,
-            borrower_type: loan.staff_id ? 'staff' : 'student',
-            student_id: loan.student_id ?? null,
-            staff_id: loan.staff_id ?? null,
-            loan_date: toDateInput(loan.loan_date) || defaultLoanDate,
-            due_date: toDateInput(loan.due_date),
-            deposit_amount: Number(loan.deposit_amount) || 0,
-        });
-        setCopiesToIssue(1);
-        setIsLoanDialogOpen(true);
     };
 
     const handleConfirmDeleteLoan = () => {
@@ -442,67 +633,35 @@ export default function LibraryDistribution() {
     };
 
     const handleConfirmReturn = () => {
-        if (selectedLoan) {
-            // Validate loan ID is a valid UUID
-            const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-            if (!selectedLoan.id || typeof selectedLoan.id !== 'string' || !uuidRegex.test(selectedLoan.id)) {
-                toast.error('Invalid loan ID. Please refresh the page and try again.');
-                if (import.meta.env.DEV) {
-                    console.error('Invalid loan ID:', selectedLoan.id);
-                }
-                return;
-            }
-            
-            returnLoan.mutate({ id: selectedLoan.id }, {
-                onSuccess: () => {
-                    setIsReturnDialogOpen(false);
-                    setSelectedLoan(null);
-                },
-            });
+        if (!selectedLoan?.id || !UUID_RE.test(selectedLoan.id)) {
+            showToast.error('library.invalidRecord');
+            return;
         }
+        returnLoan.mutate({ id: selectedLoan.id }, {
+            onSuccess: () => {
+                setIsReturnDialogOpen(false);
+                setSelectedLoan(null);
+            },
+        });
     };
 
-    const handleBookChange = (bookId: string) => {
-        setValue('book_id', bookId);
-        const book = Array.isArray(books) ? books.find((b) => b.id === bookId) : null;
-        if (book) {
-            // Reset copies counter to 1 when book changes, or 0 if no copies available
-            const availableCount = Array.isArray(book.copies) 
-                ? book.copies.filter((copy) => {
-                    const isAvailable = copy.status === 'available' || copy.status === 'Available';
-                    const hasValidId = copy.id && typeof copy.id === 'string' && copy.id.trim() !== '';
-                    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-                    return isAvailable && hasValidId && uuidRegex.test(copy.id);
-                }).length 
-                : 0;
-            setCopiesToIssue(availableCount > 0 ? 1 : 0);
-        }
-    };
-    
-    const handleCopiesChange = (delta: number) => {
-        if (!selectedBook) return;
-        const availableCount = availableCopies.length;
-        // If no copies available, set to 0, otherwise ensure it's between 1 and availableCount
-        if (availableCount === 0) {
-            setCopiesToIssue(0);
-        } else {
-            const newCount = Math.max(1, Math.min(availableCount, copiesToIssue + delta));
-            setCopiesToIssue(newCount);
-        }
-    };
-
-    const hasActiveFilters = borrowerFilter !== 'all' || searchQuery || categoryFilter;
-    
+    const hasActiveFilters = borrowerFilter !== 'all' || !!searchQuery || !!categoryFilter;
     const categoryOptions = useMemo(() => {
         if (!Array.isArray(categories)) return [];
         return [
-            { value: '', label: 'All Categories' },
-            ...categories.map((cat) => ({
-                value: cat.id,
-                label: cat.name,
+            { value: '', label: t('library.allCategories') },
+            ...categories.map((category) => ({
+                value: category.id,
+                label: category.name,
             })),
         ];
-    }, [categories]);
+    }, [categories, t]);
+
+    const booksError = errors.books && 'message' in errors.books
+        ? errors.books.message
+        : errors.books?.root?.message;
+    const borrowerError = errors.student_id?.message || errors.staff_id?.message || errors.course_student_id?.message;
+    const isSaving = createDistribution.isPending || updateDistribution.isPending || updateLoan.isPending;
 
     if (loansLoading) {
         return (
@@ -513,15 +672,15 @@ export default function LibraryDistribution() {
     }
 
     return (
-        <div className="container mx-auto p-4 md:p-6 space-y-6 max-w-7xl">
+        <div className="container mx-auto p-4 md:p-6 space-y-6 max-w-7xl overflow-x-hidden">
             <PageHeader
-                title={t('library.distribution') || 'Library Distribution'}
-                description={t('library.manageLoans') || 'Manage book loans and returns'}
+                title={t('library.distribution')}
+                description={t('library.manageLoans')}
                 icon={<BookCheck className="h-5 w-5" />}
                 primaryAction={
                     hasCreatePermission
                         ? {
-                            label: t('library.assignBook') || 'Assign Book',
+                            label: t('library.assignBook'),
                             onClick: handleOpenLoanDialog,
                             icon: <Plus className="h-4 w-4" />,
                         }
@@ -531,83 +690,56 @@ export default function LibraryDistribution() {
 
             <Card>
                 <CardHeader>
-                    <CardTitle>{t('library.activeLoans') || 'Active Loans'}</CardTitle>
+                    <CardTitle>{t('library.activeLoans')}</CardTitle>
                     <CardDescription>
                         {t('library.activeLoansCount', {
                             count: Array.isArray(openLoans) ? openLoans.length : 0,
-                        }) ||
-                            `${Array.isArray(openLoans) ? openLoans.length : 0} active loans`}
+                        })}
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
                     <div className="space-y-4">
-                        <FilterPanel
-                            title={
-                                t('library.filters') ||
-                                t('events.filters') ||
-                                'Search & Filter'
-                            }
-                        >
+                        <FilterPanel title={t('library.filters')}>
                             <div className="flex flex-col md:flex-row gap-4 items-end">
                                 <div className="relative flex-1 max-w-md w-full">
                                     <Label htmlFor="search" className="mb-2 block">
-                                        {t('common.search') || 'Search'}
+                                        {t('common.search')}
                                     </Label>
                                     <div className="relative">
                                         <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                                         <Input
                                             id="search"
-                                            placeholder={
-                                                t('library.searchLoansPlaceholder') ||
-                                                'Search by book title or copy code...'
-                                            }
+                                            placeholder={t('library.searchLoansPlaceholder')}
                                             value={searchQuery}
-                                            onChange={(e) => setSearchQuery(e.target.value)}
+                                            onChange={(event) => setSearchQuery(event.target.value)}
                                             className="pl-10"
                                         />
                                     </div>
                                 </div>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1 w-full">
                                     <div className="space-y-2">
-                                        <Label htmlFor="category-filter">
-                                            {t('library.category') || 'Category'}
-                                        </Label>
+                                        <Label htmlFor="category-filter">{t('library.category')}</Label>
                                         <Combobox
                                             options={categoryOptions}
                                             value={categoryFilter}
                                             onValueChange={setCategoryFilter}
-                                            placeholder={
-                                                t('library.allCategories') || 'All Categories'
-                                            }
-                                            searchPlaceholder={
-                                                t('library.searchCategories') ||
-                                                'Search categories...'
-                                            }
-                                            emptyText={
-                                                t('library.noCategoriesAvailable') ||
-                                                'No categories found.'
-                                            }
+                                            placeholder={t('library.allCategories')}
+                                            searchPlaceholder={t('library.searchCategories')}
+                                            emptyText={t('library.noCategoriesAvailable')}
                                             className="w-full"
                                         />
                                     </div>
                                     <div className="space-y-2">
-                                        <Label htmlFor="borrower-filter">
-                                            {t('library.borrower') || 'Borrower'}
-                                        </Label>
+                                        <Label htmlFor="borrower-filter">{t('library.borrower')}</Label>
                                         <Select value={borrowerFilter} onValueChange={setBorrowerFilter}>
                                             <SelectTrigger id="borrower-filter" className="w-full">
                                                 <SelectValue />
                                             </SelectTrigger>
                                             <SelectContent>
-                                                <SelectItem value="all">
-                                                    {t('library.allBorrowers') || 'All Borrowers'}
-                                                </SelectItem>
-                                                <SelectItem value="student">
-                                                    {t('library.studentsOnly') || 'Students Only'}
-                                                </SelectItem>
-                                                <SelectItem value="staff">
-                                                    {t('library.staffOnly') || 'Staff Only'}
-                                                </SelectItem>
+                                                <SelectItem value="all">{t('library.allBorrowers')}</SelectItem>
+                                                <SelectItem value="student">{t('library.studentsOnly')}</SelectItem>
+                                                <SelectItem value="staff">{t('library.staffOnly')}</SelectItem>
+                                                <SelectItem value="course_student">{t('library.courseStudentsOnly')}</SelectItem>
                                             </SelectContent>
                                         </Select>
                                     </div>
@@ -624,416 +756,563 @@ export default function LibraryDistribution() {
                                             }}
                                             className="w-full md:w-auto"
                                         >
-                                            <X className="h-4 w-4 mr-2" />
-                                            {t('library.reset') || 'Reset'}
+                                            <X className="h-4 w-4 me-2" />
+                                            {t('library.reset')}
                                         </Button>
                                     </div>
                                 )}
                             </div>
                         </FilterPanel>
 
-                        <div className="rounded-md border">
+                        {distributionGroups.length === 0 ? (
+                            <div className="rounded-md border px-4 py-8 text-center text-muted-foreground">
+                                {hasActiveFilters
+                                    ? t('library.noLoansMatchFilters')
+                                    : t('library.noActiveLoans')}
+                            </div>
+                        ) : (
+                            <>
+                                <div className="space-y-3 md:hidden">
+                                    {distributionGroups.map((group) => (
+                                        <div
+                                            key={group.key}
+                                            className="w-full cursor-pointer rounded-lg border p-3 text-start hover:bg-muted/50"
+                                            onClick={() => setDetailGroupKey(group.key)}
+                                        >
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <p className="break-words font-medium">{group.borrowerName}</p>
+                                                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                                        <Badge variant="secondary" className="text-xs">
+                                                            {borrowerTypeLabel(group.borrowerType)}
+                                                        </Badge>
+                                                        <span className="text-xs text-muted-foreground">
+                                                            {t('library.booksCount', { count: group.loans.length })}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                {hasUpdatePermission && (
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="shrink-0"
+                                                        onClick={(event) => {
+                                                            event.stopPropagation();
+                                                            handleEditGroup(group);
+                                                        }}
+                                                        aria-label={t('library.editLoan')}
+                                                    >
+                                                        <Pencil className="h-4 w-4" />
+                                                    </Button>
+                                                )}
+                                            </div>
+                                            <div className="mt-3">
+                                                <BookChips loans={group.loans} unknownLabel={t('library.unknownBook')} />
+                                            </div>
+                                            <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                                                <div className="min-w-0">
+                                                    <p className="text-xs text-muted-foreground">{t('library.loanDate')}</p>
+                                                    <p className="break-words">{group.loanDate ? formatDate(group.loanDate) : '—'}</p>
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="text-xs text-muted-foreground">{t('library.dueDate')}</p>
+                                                    <p className={`break-words ${group.overdue ? 'font-medium text-destructive' : ''}`}>
+                                                        {group.dueDate ? formatDate(group.dueDate) : '—'}
+                                                    </p>
+                                                </div>
+                                                <div className="col-span-2 flex items-center justify-between gap-2 border-t pt-2">
+                                                    <span className="text-xs text-muted-foreground">{t('library.guaranteeSum')}</span>
+                                                    <span className="font-medium tabular-nums">{formatAmount(group.guaranteeSum)}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <div className="hidden overflow-x-auto rounded-md border md:block">
                             <Table>
                                 <TableHeader>
                                     <TableRow>
-                                        <TableHead>{t('library.book') || 'Book'}</TableHead>
-                                        <TableHead>{t('library.copy') || 'Copy'}</TableHead>
-                                        <TableHead>{t('library.borrower') || 'Borrower'}</TableHead>
-                                        <TableHead>{t('library.loanDate') || 'Loan Date'}</TableHead>
-                                        <TableHead>{t('library.dueDate') || 'Due Date'}</TableHead>
-                                        <TableHead>{t('library.deposit') || 'Deposit'}</TableHead>
-                                        <TableHead className="text-right">
-                                            {t('common.actions') || 'Actions'}
-                                        </TableHead>
+                                        <TableHead>{t('library.borrower')}</TableHead>
+                                        <TableHead>{t('library.booksInDistribution')}</TableHead>
+                                        <TableHead>{t('library.loanDate')}</TableHead>
+                                        <TableHead>{t('library.dueDate')}</TableHead>
+                                        <TableHead>{t('library.guaranteeSum')}</TableHead>
+                                        <TableHead className="text-end">{t('common.actions')}</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {filteredLoans.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                                                {searchQuery || borrowerFilter !== 'all'
-                                                    ? t('library.noLoansMatchFilters') ||
-                                                      'No loans found matching your filters.'
-                                                    : t('library.noActiveLoans') || 'No active loans.'}
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        filteredLoans.map((loan, index) => {
-                                            const listedStudent = loan.student_id && Array.isArray(students)
-                                                ? students.find((s) => s.id === loan.student_id)
-                                                : null;
-                                            const listedStaff = loan.staff_id && Array.isArray(staff)
-                                                ? staff.find((s) => s.id === loan.staff_id)
-                                                : null;
-                                            const staffFromLoan = [loan.staff?.first_name, loan.staff?.father_name]
-                                                .filter(Boolean)
-                                                .join(' ')
-                                                .trim();
-                                            const borrowerName = loan.student_id
-                                                ? (loan.student?.full_name || listedStudent?.fullName || t('library.unknownBorrower'))
-                                                : (staffFromLoan || listedStaff?.fullName || (listedStaff as { name?: string } | null)?.name || t('library.unknownBorrower'));
-                                            const isOverdue = loan.due_date && new Date(loan.due_date) < new Date();
-
-                                            // Ensure unique key - use loan.id if valid UUID, otherwise use combination of fields with index
-                                            let uniqueKey: string;
-                                            if (loan.id && typeof loan.id === 'string' && loan.id.trim() !== '' && loan.id !== '0') {
-                                                const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-                                                if (uuidRegex.test(loan.id)) {
-                                                    uniqueKey = loan.id;
-                                                } else {
-                                                    uniqueKey = `loan-${loan.book_id || 'unknown'}-${loan.book_copy_id || 'unknown'}-${loan.loan_date || 'unknown'}-${index}`;
-                                                }
-                                            } else {
-                                                uniqueKey = `loan-${loan.book_id || 'unknown'}-${loan.book_copy_id || 'unknown'}-${loan.loan_date || 'unknown'}-${index}`;
-                                            }
-
-                                            return (
-                                                <TableRow key={uniqueKey}>
-                                                    <TableCell className="font-medium">
-                                                        {loan.book?.title || 'Unknown Book'}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <Badge variant="outline">
-                                                            {loan.copy?.copy_code || loan.copy?.id || 'N/A'}
+                                    {distributionGroups.map((group) => (
+                                            <TableRow
+                                                key={group.key}
+                                                className="cursor-pointer hover:bg-muted/50"
+                                                onClick={() => setDetailGroupKey(group.key)}
+                                            >
+                                                <TableCell className="align-middle min-w-[180px]">
+                                                    <div className="flex items-center gap-2">
+                                                        <User className="h-4 w-4 text-muted-foreground shrink-0" />
+                                                        <span className="font-medium">{group.borrowerName}</span>
+                                                    </div>
+                                                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                                        <Badge variant="secondary" className="text-xs">
+                                                            {borrowerTypeLabel(group.borrowerType)}
                                                         </Badge>
-                                                    </TableCell>
-                                                    <TableCell>
+                                                        <span className="text-xs text-muted-foreground">
+                                                            {t('library.booksCount', { count: group.loans.length })}
+                                                        </span>
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="align-middle max-w-md">
+                                                    <BookChips loans={group.loans} unknownLabel={t('library.unknownBook')} />
+                                                </TableCell>
+                                                <TableCell className="align-middle whitespace-nowrap">
+                                                    {group.loanDate ? formatDate(group.loanDate) : '—'}
+                                                </TableCell>
+                                                <TableCell className="align-middle whitespace-nowrap">
+                                                    {group.dueDate ? (
                                                         <div className="flex items-center gap-2">
-                                                            <User className="h-4 w-4 text-muted-foreground" />
-                                                            <span>{borrowerName}</span>
-                                                            <Badge variant="secondary" className="text-xs">
-                                                                {loan.student_id ? 'Student' : 'Staff'}
-                                                            </Badge>
+                                                            <Calendar className="h-4 w-4 text-muted-foreground" />
+                                                            <span className={group.overdue ? 'text-destructive font-medium' : ''}>
+                                                                {formatDate(group.dueDate)}
+                                                            </span>
+                                                            {group.overdue && (
+                                                                <Badge variant="destructive" className="text-xs">
+                                                                    {t('library.overdue')}
+                                                                </Badge>
+                                                            )}
                                                         </div>
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        {loan.loan_date ? formatDate(loan.loan_date) : 'N/A'}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        {loan.due_date ? (
-                                                            <div className="flex items-center gap-2">
-                                                                <Calendar className="h-4 w-4 text-muted-foreground" />
-                                                                <span className={isOverdue ? 'text-destructive font-medium' : ''}>
-                                                                    {formatDate(loan.due_date)}
-                                                                </span>
-                                                                {isOverdue && (
-                                                                    <Badge variant="destructive" className="text-xs">
-                                                                        Overdue
-                                                                    </Badge>
-                                                                )}
-                                                            </div>
-                                                        ) : (
-                                                            'N/A'
-                                                        )}
-                                                    </TableCell>
-                                                    <TableCell>{loan.deposit_amount ?? 0}</TableCell>
-                                                    <TableCell className="text-right">
-                                                        {hasUpdatePermission && (
-                                                            <div className="flex items-center justify-end gap-1">
-                                                                <Button
-                                                                    variant="outline"
-                                                                    size="sm"
-                                                                    onClick={() => handleReturn(loan)}
-                                                                >
-                                                                    <RefreshCw className="h-4 w-4 sm:me-2" />
-                                                                    <span className="hidden sm:inline">{t('library.return') || 'Return'}</span>
-                                                                </Button>
-                                                                <Button
-                                                                    variant="ghost"
-                                                                    size="icon"
-                                                                    onClick={() => handleEditLoan(loan)}
-                                                                    aria-label={t('library.editLoan')}
-                                                                >
-                                                                    <Pencil className="h-4 w-4" />
-                                                                </Button>
-                                                                <Button
-                                                                    variant="ghost"
-                                                                    size="icon"
-                                                                    onClick={() => {
-                                                                        setLoanToDelete(loan);
-                                                                        setIsDeleteLoanDialogOpen(true);
-                                                                    }}
-                                                                    aria-label={t('library.deleteLoan')}
-                                                                >
-                                                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                                                </Button>
-                                                            </div>
-                                                        )}
-                                                    </TableCell>
-                                                </TableRow>
-                                            );
-                                        })
-                                    )}
+                                                    ) : '—'}
+                                                </TableCell>
+                                                <TableCell className="align-middle font-medium tabular-nums">
+                                                    {formatAmount(group.guaranteeSum)}
+                                                </TableCell>
+                                                <TableCell className="align-middle text-end">
+                                                    {hasUpdatePermission && (
+                                                        <Button
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            onClick={(event) => {
+                                                                event.stopPropagation();
+                                                                handleEditGroup(group);
+                                                            }}
+                                                            aria-label={t('library.editLoan')}
+                                                        >
+                                                            <Pencil className="h-4 w-4" />
+                                                        </Button>
+                                                    )}
+                                                </TableCell>
+                                            </TableRow>
+                                    ))}
                                 </TableBody>
                             </Table>
-                        </div>
+                                </div>
+                            </>
+                        )}
                     </div>
                 </CardContent>
             </Card>
 
-            {/* Assign Book Dialog */}
+            <Dialog open={!!detailGroup} onOpenChange={(open) => { if (!open) setDetailGroupKey(null); }}>
+                <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+                    {detailGroup && (() => {
+                        const borrower = borrowerExtra(detailGroup.loans[0]);
+                        return (
+                        <>
+                            <DialogHeader className="pe-8">
+                                <p className="text-sm text-muted-foreground">{t('library.distributionDetails')}</p>
+                                <DialogTitle className="break-words">{detailGroup.borrowerName}</DialogTitle>
+                                <DialogDescription className="hidden sm:block">
+                                    {t('library.distributionDetailsDescription')}
+                                </DialogDescription>
+                            </DialogHeader>
+                            <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+                                <div className="col-span-2 rounded-md border p-3 lg:col-span-1">
+                                    <p className="text-xs text-muted-foreground">{t('library.borrower')}</p>
+                                    <p className="mt-1 break-words font-medium">{detailGroup.borrowerName}</p>
+                                    <Badge variant="secondary" className="mt-2 text-xs">
+                                        {borrowerTypeLabel(detailGroup.borrowerType)}
+                                    </Badge>
+                                    {borrower.fatherName && (
+                                        <p className="mt-2 text-sm text-muted-foreground">
+                                            {t('common.fatherName')}: {borrower.fatherName}
+                                        </p>
+                                    )}
+                                    {borrower.admissionNo && (
+                                        <p className="text-sm text-muted-foreground">
+                                            {t('students.admissionNumber')}: {borrower.admissionNo}
+                                        </p>
+                                    )}
+                                </div>
+                                <div className="rounded-md border p-3">
+                                    <p className="text-xs text-muted-foreground">{t('library.loanDate')}</p>
+                                    <p className="mt-1 font-medium">
+                                        {detailGroup.loanDate ? formatDate(detailGroup.loanDate) : '—'}
+                                    </p>
+                                </div>
+                                <div className="rounded-md border p-3">
+                                    <p className="text-xs text-muted-foreground">{t('library.dueDate')}</p>
+                                    <p className={`mt-1 font-medium ${detailGroup.overdue ? 'text-destructive' : ''}`}>
+                                        {detailGroup.dueDate ? formatDate(detailGroup.dueDate) : '—'}
+                                    </p>
+                                    {detailGroup.overdue && (
+                                        <Badge variant="destructive" className="mt-2 text-xs">
+                                            {t('library.overdue')}
+                                        </Badge>
+                                    )}
+                                </div>
+                                <div className="col-span-2 rounded-md border p-3 sm:col-span-1">
+                                    <p className="text-xs text-muted-foreground">{t('library.guaranteeSum')}</p>
+                                    <p className="mt-1 text-lg font-semibold tabular-nums">
+                                        {formatAmount(detailGroup.guaranteeSum)}
+                                    </p>
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                        {t('library.booksCount', { count: detailGroup.loans.length })}
+                                    </p>
+                                </div>
+                            </div>
+                            {detailGroup.loans[0]?.distribution_group?.notes && (
+                                <p className="text-sm text-muted-foreground">
+                                    {t('common.notes')}: {detailGroup.loans[0].distribution_group.notes}
+                                </p>
+                            )}
+                            <div className="space-y-2 md:hidden">
+                                {detailGroup.loans.map((loan) => (
+                                    <div key={loan.id} className="space-y-2 rounded-md border p-3">
+                                        <p className="break-words font-medium">{loan.book?.title || t('library.unknownBook')}</p>
+                                        <p className="break-words text-xs text-muted-foreground">
+                                            {[loan.book?.author, loan.book?.book_number, bookCategoryName(loan.book)]
+                                                .filter(Boolean)
+                                                .join(' · ') || '—'}
+                                        </p>
+                                        <div className="grid grid-cols-2 gap-2 text-sm">
+                                            <div className="min-w-0">
+                                                <p className="text-xs text-muted-foreground">{t('library.serialNumber')}</p>
+                                                <p className="break-all">{loan.serial_number || '—'}</p>
+                                            </div>
+                                            <div className="min-w-0">
+                                                <p className="text-xs text-muted-foreground">{t('library.copy')}</p>
+                                                <p className="break-all">{loan.copy?.copy_code || '—'}</p>
+                                            </div>
+                                            <div className="col-span-2">
+                                                <p className="text-xs text-muted-foreground">{t('library.guarantee')}</p>
+                                                <p className="tabular-nums">{formatAmount(Number(loan.deposit_amount) || 0)}</p>
+                                            </div>
+                                        </div>
+                                        {loan.notes && (
+                                            <p className="break-words text-xs text-muted-foreground">
+                                                {t('common.notes')}: {loan.notes}
+                                            </p>
+                                        )}
+                                        {hasUpdatePermission && (
+                                            <div className="flex items-center justify-end gap-1">
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                        setSelectedLoan(loan);
+                                                        setIsReturnDialogOpen(true);
+                                                    }}
+                                                    aria-label={t('library.return')}
+                                                >
+                                                    <RefreshCw className="h-4 w-4" />
+                                                    <span className="sr-only">{t('library.return')}</span>
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    onClick={() => {
+                                                        setLoanToDelete(loan);
+                                                        setIsDeleteLoanDialogOpen(true);
+                                                    }}
+                                                    aria-label={t('library.deleteLoan')}
+                                                >
+                                                    <Trash2 className="h-4 w-4 text-destructive" />
+                                                </Button>
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                            <div className="hidden overflow-x-auto rounded-md border md:block">
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>{t('library.book')}</TableHead>
+                                            <TableHead>{t('library.serialNumber')}</TableHead>
+                                            <TableHead>{t('library.copy')}</TableHead>
+                                            <TableHead>{t('library.guarantee')}</TableHead>
+                                            {hasUpdatePermission && (
+                                                <TableHead className="text-end">{t('common.actions')}</TableHead>
+                                            )}
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {detailGroup.loans.map((loan) => (
+                                            <TableRow key={loan.id}>
+                                                <TableCell className="min-w-[180px]">
+                                                    <p className="font-medium">{loan.book?.title || t('library.unknownBook')}</p>
+                                                    <p className="text-xs text-muted-foreground">
+                                                        {[loan.book?.author, loan.book?.book_number, bookCategoryName(loan.book)]
+                                                            .filter(Boolean)
+                                                            .join(' · ') || '—'}
+                                                    </p>
+                                                    {loan.notes && (
+                                                        <p className="mt-1 text-xs text-muted-foreground">
+                                                            {t('common.notes')}: {loan.notes}
+                                                        </p>
+                                                    )}
+                                                </TableCell>
+                                                <TableCell>{loan.serial_number || '—'}</TableCell>
+                                                <TableCell>{loan.copy?.copy_code || '—'}</TableCell>
+                                                <TableCell className="tabular-nums">
+                                                    {formatAmount(Number(loan.deposit_amount) || 0)}
+                                                </TableCell>
+                                                {hasUpdatePermission && (
+                                                    <TableCell className="text-end">
+                                                        <div className="flex items-center justify-end gap-1">
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={() => {
+                                                                    setSelectedLoan(loan);
+                                                                    setIsReturnDialogOpen(true);
+                                                                }}
+                                                                aria-label={t('library.return')}
+                                                            >
+                                                                <RefreshCw className="h-4 w-4 sm:me-2" />
+                                                                <span className="hidden sm:inline">{t('library.return')}</span>
+                                                            </Button>
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                onClick={() => {
+                                                                    setLoanToDelete(loan);
+                                                                    setIsDeleteLoanDialogOpen(true);
+                                                                }}
+                                                                aria-label={t('library.deleteLoan')}
+                                                            >
+                                                                <Trash2 className="h-4 w-4 text-destructive" />
+                                                            </Button>
+                                                        </div>
+                                                    </TableCell>
+                                                )}
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </div>
+                            <DialogFooter className="gap-2">
+                                <Button variant="outline" className="w-full sm:w-auto" onClick={() => setDetailGroupKey(null)}>
+                                    {t('common.close')}
+                                </Button>
+                                {hasUpdatePermission && (
+                                    <Button
+                                        className="w-full sm:w-auto"
+                                        onClick={() => {
+                                            const group = detailGroup;
+                                            setDetailGroupKey(null);
+                                            handleEditGroup(group);
+                                        }}
+                                    >
+                                        <Pencil className="h-4 w-4 me-2" />
+                                        {t('library.editLoan')}
+                                    </Button>
+                                )}
+                            </DialogFooter>
+                        </>
+                        );
+                    })()}
+                </DialogContent>
+            </Dialog>
+
             <Dialog open={isLoanDialogOpen} onOpenChange={(open) => {
-                if (!open) {
-                    handleCloseLoanDialog();
-                } else {
-                    setIsLoanDialogOpen(true);
-                }
+                if (!open) handleCloseLoanDialog();
+                else setIsLoanDialogOpen(true);
             }}>
-                <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle>
-                            {editingLoan ? t('library.editLoan') : (t('library.assignBook') || 'Assign Book')}
+                            {isEditing ? t('library.editLoan') : t('library.assignBook')}
                         </DialogTitle>
                         <DialogDescription>
-                            {editingLoan
-                                ? t('library.editLoanDescription')
-                                : (t('library.assignBookDescription') ||
-                                    'Loan a book to a student or staff member')}
+                            {isEditing ? t('library.editLoanDescription') : t('library.distributionGroupDescription')}
                         </DialogDescription>
                     </DialogHeader>
                     <FormProvider {...formMethods}>
                         <form onSubmit={handleSubmit(onSubmitLoan)}>
-                        <div className="space-y-4 py-4">
-                            <div>
-                                <Label htmlFor="book_id">
-                                    {t('library.book') || 'Book'}{' '}
-                                    <span className="text-destructive">*</span>
-                                </Label>
-                                <div className="flex items-center gap-4">
-                                    <div className="flex-1">
+                            <div className="space-y-4 py-4">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <Label htmlFor="borrower_type">{t('library.borrowerType')}</Label>
                                         <Controller
                                             control={control}
-                                            name="book_id"
+                                            name="borrower_type"
                                             render={({ field }) => (
-                                                <Combobox
-                                                    options={bookOptions}
-                                                    value={field.value || ''}
+                                                <Select
+                                                    value={field.value}
                                                     onValueChange={(value) => {
                                                         field.onChange(value);
-                                                        handleBookChange(value);
+                                                        setValue('student_id', null);
+                                                        setValue('staff_id', null);
+                                                        setValue('course_student_id', null);
                                                     }}
-                                                    disabled={!!editingLoan}
-                                                    placeholder={
-                                                        t('library.searchAndSelectBook') ||
-                                                        'Search and select a book...'
-                                                    }
-                                                    searchPlaceholder={
-                                                        t('library.searchBookPlaceholder') ||
-                                                        'Search by title or author...'
-                                                    }
-                                                    emptyText={
-                                                        t('library.noBooksAvailable') ||
-                                                        'No books available.'
-                                                    }
+                                                >
+                                                    <SelectTrigger id="borrower_type">
+                                                        <SelectValue />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        <SelectItem value="student">{t('library.borrowerTypeStudent')}</SelectItem>
+                                                        <SelectItem value="staff">{t('library.borrowerTypeStaff')}</SelectItem>
+                                                        <SelectItem value="course_student">{t('library.borrowerTypeCourseStudent')}</SelectItem>
+                                                    </SelectContent>
+                                                </Select>
+                                            )}
+                                        />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="borrower">
+                                            {t('library.borrower')} <span className="text-destructive">*</span>
+                                        </Label>
+                                        <Controller
+                                            control={control}
+                                            name={borrowerFieldName}
+                                            render={({ field }) => (
+                                                <Combobox
+                                                    options={borrowerOptions}
+                                                    value={field.value || ''}
+                                                    onValueChange={(value) => field.onChange(value === '' ? null : value)}
+                                                    placeholder={borrowerPlaceholder}
+                                                    searchPlaceholder={borrowerSearchPlaceholder}
+                                                    emptyText={borrowerEmptyText}
                                                     className="w-full"
                                                 />
                                             )}
                                         />
-                                    </div>
-                                    {selectedBook && !editingLoan && availableCopies.length > 0 && (
-                                        <div className="flex items-center gap-2 border rounded-md px-3 py-2 min-w-[140px]">
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="icon"
-                                                className="h-8 w-8"
-                                                onClick={() => handleCopiesChange(-1)}
-                                                disabled={copiesToIssue <= 1 || !selectedBookId || availableCopies.length === 0}
-                                            >
-                                                <Minus className="h-4 w-4" />
-                                            </Button>
-                                            <span className="text-sm font-medium min-w-[2rem] text-center">
-                                                {copiesToIssue}
-                                            </span>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="icon"
-                                                className="h-8 w-8"
-                                                onClick={() => handleCopiesChange(1)}
-                                                disabled={copiesToIssue >= availableCopies.length || !selectedBookId || availableCopies.length === 0}
-                                            >
-                                                <Plus className="h-4 w-4" />
-                                            </Button>
-                                        </div>
-                                    )}
-                                </div>
-                                {selectedBook && !editingLoan && (
-                                    <div className="mt-2 text-sm text-muted-foreground">
-                                        {availableCopies.length > 0 ? (
-                                            <span>
-                                                {t('library.availableCopiesSummary', {
-                                                    available: availableCopies.length,
-                                                    total: selectedBook.total_copies ?? 0,
-                                                }) ||
-                                                    `${availableCopies.length} available copy${
-                                                        availableCopies.length !== 1 ? 'ies' : ''
-                                                    }${
-                                                        selectedBook.total_copies !== undefined &&
-                                                        selectedBook.total_copies > 0
-                                                            ? ` of ${selectedBook.total_copies} total`
-                                                            : ''
-                                                    }`}
-                                            </span>
-                                        ) : (
-                                            <span className="text-destructive">
-                                                {t('library.noAvailableCopies', {
-                                                    total: selectedBook.total_copies ?? 0,
-                                                }) ||
-                                                    `No available copies. Total copies: ${
-                                                        selectedBook.total_copies ?? 0
-                                                    }`}
-                                            </span>
+                                        {borrowerError && (
+                                            <p className="text-sm text-destructive mt-1">{errorText(borrowerError)}</p>
                                         )}
                                     </div>
-                                )}
-                                {errors.book_id && (
-                                    <p className="text-sm text-destructive mt-1">{errors.book_id.message}</p>
-                                )}
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <Label htmlFor="borrower_type">
-                                        {t('library.borrowerType') || 'Borrower Type'}
-                                    </Label>
-                                    <Controller
-                                        control={control}
-                                        name="borrower_type"
-                                        render={({ field }) => (
-                                            <Select
-                                                value={field.value}
-                                                onValueChange={(value) => {
-                                                    field.onChange(value);
-                                                    setValue('student_id', null);
-                                                    setValue('staff_id', null);
-                                                }}
-                                            >
-                                                <SelectTrigger id="borrower_type">
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="student">
-                                                        {t('common.student') || 'Student'}
-                                                    </SelectItem>
-                                                    <SelectItem value="staff">
-                                                        {t('common.staff') || 'Staff'}
-                                                    </SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        )}
-                                    />
                                 </div>
-                                <div>
-                                    <Label htmlFor="borrower">
-                                        {t('library.borrower') || 'Borrower'}{' '}
-                                        <span className="text-destructive">*</span>
-                                    </Label>
-                                    <Controller
-                                        control={control}
-                                        name={borrowerType === 'student' ? 'student_id' : 'staff_id'}
-                                        render={({ field }) => (
-                                            <Combobox
-                                                options={borrowerType === 'student' ? studentOptions : staffOptions}
-                                                value={field.value || ''}
-                                                onValueChange={(value) => {
-                                                    // Convert empty string to null
-                                                    field.onChange(value === '' ? null : value);
-                                                }}
-                                                    placeholder={
-                                                        borrowerType === 'student'
-                                                            ? t('library.selectStudent') ||
-                                                              'Select student...'
-                                                            : t('library.selectStaff') ||
-                                                              'Select staff...'
-                                                    }
-                                                    searchPlaceholder={
-                                                        borrowerType === 'student'
-                                                            ? t('library.searchStudents') ||
-                                                              'Search students...'
-                                                            : t('library.searchStaff') ||
-                                                              'Search staff...'
-                                                    }
-                                                    emptyText={
-                                                        borrowerType === 'student'
-                                                            ? t('library.noStudentsAvailable') ||
-                                                              'No students available.'
-                                                            : t('library.noStaffAvailable') ||
-                                                              'No staff available.'
-                                                    }
-                                                className="w-full"
-                                            />
-                                        )}
-                                    />
-                                    {errors.student_id && (
-                                        <p className="text-sm text-destructive mt-1">{errors.student_id.message}</p>
-                                    )}
-                                    {errors.staff_id && (
-                                        <p className="text-sm text-destructive mt-1">{errors.staff_id.message}</p>
-                                    )}
-                                </div>
-                            </div>
 
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <CalendarFormField
                                         control={control}
                                         name="loan_date"
-                                        label={t('library.loanDate') || 'Loan Date'}
+                                        label={t('library.loanDate')}
                                         required
                                     />
-                                    {errors.loan_date && (
-                                        <p className="text-sm text-destructive mt-1">{errors.loan_date.message}</p>
-                                    )}
-                                </div>
-                                <div>
                                     <CalendarFormField
                                         control={control}
                                         name="due_date"
-                                        label={t('library.dueDate') || 'Due Date'}
+                                        label={t('library.dueDate')}
                                     />
-                                    {errors.due_date && (
-                                        <p className="text-sm text-destructive mt-1">{errors.due_date.message}</p>
-                                    )}
                                 </div>
-                            </div>
 
-                            <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-                                <div className="flex-1">
-                                    <Label>{t('library.bookNumber')}</Label>
-                                    <p className="mt-1 text-sm font-medium">
-                                        {selectedBook?.book_number || '\u2014'}
-                                    </p>
-                                </div>
-                                <div className="w-full sm:w-28">
-                                    <Label htmlFor="deposit_amount">
-                                        {t('library.depositAmount') || 'Deposit Amount'}
-                                    </Label>
-                                    <Input
-                                        id="deposit_amount"
-                                        type="number"
-                                        min={0}
-                                        step="0.01"
-                                        className="w-full"
-                                        {...register('deposit_amount', { valueAsNumber: true })}
-                                    />
-                                    {errors.deposit_amount && (
-                                        <p className="text-sm text-destructive mt-1">{errors.deposit_amount.message}</p>
+                                <div className="space-y-3 rounded-md border p-3">
+                                    <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between">
+                                        <Label>{t('library.booksInDistribution')}</Label>
+                                        <span className="text-sm font-medium">
+                                            {t('library.guaranteeSum')}: {formatAmount(guaranteeSum)}
+                                        </span>
+                                    </div>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                        <Combobox
+                                            options={bookOptions}
+                                            value={draftBookId}
+                                            onValueChange={setDraftBookId}
+                                            placeholder={t('library.searchBookPlaceholder')}
+                                            searchPlaceholder={t('library.searchBookPlaceholder')}
+                                            emptyText={t('library.noBooksAvailable')}
+                                            className="w-full"
+                                        />
+                                        <Input
+                                            value={draftSerial}
+                                            onChange={(event) => setDraftSerial(event.target.value)}
+                                            placeholder={t('library.serialNumberPlaceholder')}
+                                            maxLength={100}
+                                            aria-label={t('library.serialNumber')}
+                                        />
+                                    </div>
+                                    <Button type="button" variant="outline" size="sm" onClick={handleAddBook}>
+                                        <Plus className="h-4 w-4 me-2" />
+                                        {t('library.addBookLine')}
+                                    </Button>
+                                    {booksError && (
+                                        <p className="text-sm text-destructive">{errorText(booksError)}</p>
+                                    )}
+                                    {fields.length === 0 ? (
+                                        <p className="text-sm text-muted-foreground">{t('library.noBooksInGroup')}</p>
+                                    ) : (
+                                        <ul className="space-y-3">
+                                            {fields.map((field, index) => {
+                                                const copyId = watchedBooks?.[index]?.book_copy_id;
+                                                const meta = copyId ? lineMeta[copyId] : undefined;
+                                                const persisted = !!watchedBooks?.[index]?.loan_id;
+                                                return (
+                                                    <li key={field.id} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end rounded-md border p-3">
+                                                        <div className="md:col-span-4">
+                                                            <p className="text-sm font-medium">{meta?.title || t('library.unknownBook')}</p>
+                                                            {meta?.copyCode && (
+                                                                <p className="text-xs text-muted-foreground">{meta.copyCode}</p>
+                                                            )}
+                                                        </div>
+                                                        <div className="md:col-span-4">
+                                                            <Label htmlFor={`serial-${field.id}`}>{t('library.serialNumber')}</Label>
+                                                            <Input
+                                                                id={`serial-${field.id}`}
+                                                                maxLength={100}
+                                                                placeholder={t('library.serialNumberPlaceholder')}
+                                                                {...formMethods.register(`books.${index}.serial_number`)}
+                                                            />
+                                                        </div>
+                                                        <div className="md:col-span-3">
+                                                            <Label htmlFor={`guarantee-${field.id}`}>{t('library.guaranteeAmount')}</Label>
+                                                            <Controller
+                                                                control={control}
+                                                                name={`books.${index}.deposit_amount`}
+                                                                render={({ field: amountField }) => (
+                                                                    <Input
+                                                                        id={`guarantee-${field.id}`}
+                                                                        type="number"
+                                                                        min={0}
+                                                                        step="0.01"
+                                                                        value={Number.isFinite(amountField.value) ? amountField.value : 0}
+                                                                        onChange={(event) => {
+                                                                            const next = event.target.value === '' ? 0 : Number(event.target.value);
+                                                                            amountField.onChange(Number.isFinite(next) ? next : 0);
+                                                                        }}
+                                                                    />
+                                                                )}
+                                                            />
+                                                        </div>
+                                                        <div className="md:col-span-1 flex justify-end">
+                                                            {!persisted && (
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="ghost"
+                                                                    size="icon"
+                                                                    onClick={() => remove(index)}
+                                                                    aria-label={t('library.removeBookLine')}
+                                                                >
+                                                                    <Trash2 className="h-4 w-4 text-destructive" />
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    </li>
+                                                );
+                                            })}
+                                        </ul>
                                     )}
                                 </div>
                             </div>
-                        </div>
-                        <DialogFooter>
-                            <Button type="button" variant="outline" onClick={handleCloseLoanDialog}>
-                                {t('common.cancel') || 'Cancel'}
-                            </Button>
-                            <Button type="submit" disabled={createLoan.isPending || updateLoan.isPending}>
-                                {editingLoan
-                                    ? (t('common.save') || 'Save')
-                                    : (t('library.assignBook') || 'Assign Book')}
-                            </Button>
-                        </DialogFooter>
-                    </form>
+                            <DialogFooter>
+                                <Button type="button" variant="outline" onClick={handleCloseLoanDialog}>
+                                    {t('common.cancel')}
+                                </Button>
+                                <Button type="submit" disabled={isSaving}>
+                                    {isEditing ? t('common.save') : t('library.assignBook')}
+                                </Button>
+                            </DialogFooter>
+                        </form>
                     </FormProvider>
                 </DialogContent>
             </Dialog>
@@ -1050,41 +1329,31 @@ export default function LibraryDistribution() {
                     </DialogHeader>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsDeleteLoanDialogOpen(false)}>
-                            {t('common.cancel') || 'Cancel'}
+                            {t('common.cancel')}
                         </Button>
-                        <Button
-                            variant="destructive"
-                            onClick={handleConfirmDeleteLoan}
-                            disabled={deleteLoan.isPending}
-                        >
+                        <Button variant="destructive" onClick={handleConfirmDeleteLoan} disabled={deleteLoan.isPending}>
                             {t('library.deleteLoan')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
 
-            {/* Return Confirmation Dialog */}
             <Dialog open={isReturnDialogOpen} onOpenChange={setIsReturnDialogOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>
-                            {t('library.returnBookTitle') || 'Return Book'}
-                        </DialogTitle>
+                        <DialogTitle>{t('library.returnBookTitle')}</DialogTitle>
                         <DialogDescription>
                             {t('library.returnBookConfirm', {
                                 title: selectedLoan?.book?.title ?? '',
-                            }) ||
-                                `Confirm return of "${selectedLoan?.book?.title}"?`}
+                            })}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setIsReturnDialogOpen(false)}>
-                            {t('common.cancel') || 'Cancel'}
+                            {t('common.cancel')}
                         </Button>
                         <Button onClick={handleConfirmReturn} disabled={returnLoan.isPending}>
-                            {returnLoan.isPending
-                                ? t('library.returning') || 'Returning...'
-                                : t('library.confirmReturn') || 'Confirm Return'}
+                            {returnLoan.isPending ? t('library.returning') : t('library.confirmReturn')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -1092,4 +1361,3 @@ export default function LibraryDistribution() {
         </div>
     );
 }
-

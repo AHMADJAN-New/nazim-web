@@ -25,7 +25,9 @@ import {
   Check,
   ChevronsUpDown,
 } from 'lucide-react';
+import { zodResolver } from '@hookform/resolvers/zod';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
 
 import {
@@ -96,6 +98,10 @@ import { formatDate, formatDateTime } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import { dateToLocalYYYYMMDD, parseLocalDate } from '@/lib/dateUtils';
 import { showToast } from '@/lib/toast';
+import {
+  createCourseAttendanceSessionSchema,
+  type CourseAttendanceSessionFormData,
+} from '@/lib/validations/courseAttendanceSession';
 
 type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused' | 'sick' | 'leave';
 
@@ -105,12 +111,14 @@ interface AttendanceRecord {
   note?: string;
 }
 
-export default function CourseAttendance() {
+export default function CourseAttendance({ embedded = false }: { embedded?: boolean }) {
   const { t } = useLanguage();
   const [searchParams] = useSearchParams();
   const initialCourseId = searchParams.get('courseId') || '';
 
-  const [selectedCourseId, setSelectedCourseId] = useState(initialCourseId);
+  const [courseFilter, setCourseFilter] = useState('all');
+  const [reportCourseId, setReportCourseId] = useState(initialCourseId);
+  const [groupCourseId, setGroupCourseId] = useState('');
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [sessionToDelete, setSessionToDelete] = useState<string | null>(null);
@@ -120,7 +128,7 @@ export default function CourseAttendance() {
   const [lastScanId, setLastScanId] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [attendanceRecords, setAttendanceRecords] = useState<Map<string, AttendanceRecord>>(new Map());
-  const [mainTab, setMainTab] = useState<'create' | 'mark' | 'session-report' | 'course-report'>('create');
+  const [mainTab, setMainTab] = useState<'mark' | 'session-report' | 'course-report'>('mark');
   const [reportSessionId, setReportSessionId] = useState<string | null>(null);
   const [courseReportStatus, setCourseReportStatus] = useState<'enrolled' | 'completed' | 'dropped' | 'failed' | 'all'>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -130,30 +138,48 @@ export default function CourseAttendance() {
   const [isSessionPanelOpen, setIsSessionPanelOpen] = useState(true);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
 
-  // Session creation form state
-  const [sessionDate, setSessionDate] = useState(format(new Date(), 'yyyy-MM-dd'));
-  const [sessionTitle, setSessionTitle] = useState('');
-  const [sessionMethod, setSessionMethod] = useState<'manual' | 'barcode'>('manual');
-  const [sessionRemarks, setSessionRemarks] = useState('');
-  const [sessionGroupId, setSessionGroupId] = useState('all');
+  const sessionSchema = useMemo(
+    () => createCourseAttendanceSessionSchema({
+      coursesRequired: t('courses.attendance.selectAtLeastOneCourse'),
+      dateRequired: t('courses.attendance.selectCourseAndDate'),
+    }),
+    [t],
+  );
+  const sessionForm = useForm<CourseAttendanceSessionFormData>({
+    resolver: zodResolver(sessionSchema),
+    defaultValues: {
+      course_ids: [],
+      session_date: format(new Date(), 'yyyy-MM-dd'),
+      session_title: '',
+      method: 'manual',
+      remarks: '',
+      attendance_group_id: '',
+    },
+  });
+  const dialogCourseIds = sessionForm.watch('course_ids');
+  const dialogSingleCourseId = dialogCourseIds.length === 1 ? dialogCourseIds[0] : undefined;
 
   const scanInputRef = useRef<HTMLInputElement | null>(null);
   const [studentCache, setStudentCache] = useState<Map<string, any>>(new Map());
 
   const { data: courses = [] } = useShortTermCourses();
-  const { data: sessions = [], isLoading: sessionsLoading } = useCourseAttendanceSessions(selectedCourseId || undefined);
-  const { data: attendanceGroups = [] } = useCourseAttendanceGroups(selectedCourseId || undefined);
+  const { data: sessions = [], isLoading: sessionsLoading } = useCourseAttendanceSessions();
+  const { data: dialogGroups = [] } = useCourseAttendanceGroups(dialogSingleCourseId);
   const { data: currentSession } = useCourseAttendanceSession(selectedSessionId || '');
   const markingGroupId = selectedSessionId
     ? (currentSession?.attendance_group_id
       ?? sessions.find((session) => session.id === selectedSessionId)?.attendance_group_id
       ?? null)
     : null;
-  const { data: roster = [], isLoading: rosterLoading } = useCourseRoster(selectedCourseId || undefined, markingGroupId);
+  const { data: roster = [], isLoading: rosterLoading } = useCourseRoster(
+    undefined,
+    null,
+    selectedSessionId,
+  );
   const { data: scanFeed = [] } = useCourseAttendanceScans(selectedSessionId || '', 30);
   const { data: sessionReport = [], isLoading: sessionReportLoading } = useCourseAttendanceSessionReport(reportSessionId);
   const { data: courseReport = [], isLoading: courseReportLoading } = useCourseAttendanceCourseReport({
-    courseId: selectedCourseId || undefined,
+    courseId: reportCourseId || undefined,
     completionStatus: courseReportStatus === 'all' ? undefined : courseReportStatus,
   });
 
@@ -243,13 +269,20 @@ export default function CourseAttendance() {
       const term = searchTerm.trim().toLowerCase();
       filtered = filtered.filter(student => 
         student.full_name.toLowerCase().includes(term) ||
-        student.admission_no.toLowerCase().includes(term) ||
-        (student.card_number && student.card_number.toLowerCase().includes(term))
+        (student.admission_no || '').toLowerCase().includes(term) ||
+        (student.card_number && student.card_number.toLowerCase().includes(term)) ||
+        (student.course?.name || '').toLowerCase().includes(term)
       );
     }
     
     return filtered.sort((a, b) => a.full_name.localeCompare(b.full_name));
   }, [roster, searchTerm]);
+
+  const showCourseColumn = useMemo(() => {
+    const courseIds = new Set(orderedRoster.map((student) => student.course_id || student.course?.id).filter(Boolean));
+    return courseIds.size > 1;
+  }, [orderedRoster]);
+  const rosterColumnCount = showCourseColumn ? 4 : 3;
 
   const filteredScanFeed = useMemo(() => {
     if (!scanFeed) return [];
@@ -327,37 +360,105 @@ export default function CourseAttendance() {
     }
   }, [currentSession]);
 
-  const handleCreateSession = async () => {
-    if (!selectedCourseId || !sessionDate) {
-      showToast.error(t('courses.attendance.selectCourseAndDate') || 'Please select a course and date');
-      return;
+  const courseNameById = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const course of courses) {
+      if (course?.id && course.name) {
+        names.set(course.id, course.name);
+      }
     }
+    return names;
+  }, [courses]);
 
-    try {
-      const created = await createSession.mutateAsync({
-        course_id: selectedCourseId,
-        attendance_group_id: sessionGroupId === 'all' ? null : sessionGroupId,
-        session_date: sessionDate,
-        session_title: sessionTitle || null,
-        method: sessionMethod,
-        remarks: sessionRemarks || undefined,
-      });
-      
-      // Reset form
-      setSessionTitle('');
-      setSessionRemarks('');
-      setSessionDate(format(new Date(), 'yyyy-MM-dd'));
-      setSessionMethod('manual');
-      setSessionGroupId('all');
-      
-      // Switch to mark tab and select the new session
-      setMainTab('mark');
-      setSelectedSessionId(created.id);
-      showToast.success(t('toast.courseAttendance.sessionCreated') || 'Session created successfully');
-    } catch (error: any) {
-      showToast.error(error.message || t('events.error'));
+  const sessionCourseIds = (session: CourseAttendanceSession) => {
+    const ids = (session.courses && session.courses.length > 0)
+      ? session.courses.map((course) => course.id)
+      : (session.course_id ? [session.course_id] : []);
+    return ids.filter((id, index) => id && ids.indexOf(id) === index);
+  };
+
+  const sessionCourseLabel = (session: CourseAttendanceSession) => {
+    const names = (session.courses && session.courses.length > 0)
+      ? session.courses.map((course) => course.name).filter(Boolean)
+      : (session.course?.name ? [session.course.name] : []);
+    return names.join(' + ');
+  };
+
+  const listedSessions = useMemo(() => {
+    if (courseFilter === 'all') return sessions;
+    return sessions.filter((session) => sessionCourseIds(session).includes(courseFilter));
+  }, [sessions, courseFilter]);
+
+  const frequentCourseGroups = useMemo(() => {
+    const groups = new Map<string, { key: string; ids: string[]; label: string; count: number }>();
+    for (const session of sessions) {
+      const ids = (session.courses && session.courses.length > 0)
+        ? session.courses.map((course) => course.id)
+        : (session.course_id ? [session.course_id] : []);
+      const uniqueIds = ids.filter((id, index) => id && ids.indexOf(id) === index && courseNameById.has(id));
+      if (uniqueIds.length === 0) continue;
+      const sorted = [...uniqueIds].sort((a, b) => (courseNameById.get(a) || '').localeCompare(courseNameById.get(b) || ''));
+      const label = sorted.map((id) => courseNameById.get(id)).filter(Boolean).join(' + ');
+      if (!label) continue;
+      const key = sorted.join('|');
+      const existing = groups.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        groups.set(key, { key, ids: sorted, label, count: 1 });
+      }
+    }
+    return Array.from(groups.values())
+      .sort((a, b) => b.count - a.count || b.ids.length - a.ids.length || a.label.localeCompare(b.label))
+      .slice(0, 6);
+  }, [courseNameById, sessions]);
+
+  const openCreateDialog = () => {
+    sessionForm.reset({
+      course_ids: [],
+      session_date: format(new Date(), 'yyyy-MM-dd'),
+      session_title: '',
+      method: 'manual',
+      remarks: '',
+      attendance_group_id: '',
+    });
+    setIsCreateDialogOpen(true);
+  };
+
+  const toggleDialogCourse = (courseId: string) => {
+    const current = sessionForm.getValues('course_ids');
+    const next = current.includes(courseId)
+      ? current.filter((id) => id !== courseId)
+      : [...current, courseId];
+    sessionForm.setValue('course_ids', next, { shouldValidate: true });
+    if (next.length !== 1) {
+      sessionForm.setValue('attendance_group_id', '');
     }
   };
+
+  const handleCreateSession = sessionForm.handleSubmit(async (data) => {
+    try {
+      const created = await createSession.mutateAsync({
+        course_id: data.course_ids[0],
+        course_ids: data.course_ids,
+        attendance_group_id: data.course_ids.length === 1 && data.attendance_group_id
+          ? data.attendance_group_id
+          : null,
+        session_date: data.session_date,
+        session_title: data.session_title || null,
+        method: data.method,
+        remarks: data.remarks || undefined,
+      });
+
+      setMainTab('mark');
+      setSelectedSessionId(created.id);
+      setIsCreateDialogOpen(false);
+      showToast.success(t('toast.courseAttendance.sessionCreated'));
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : '';
+      showToast.error(message || t('toast.courseAttendance.sessionCreateFailed'));
+    }
+  });
 
   const handleDeleteSession = async () => {
     if (!sessionToDelete) return;
@@ -530,34 +631,12 @@ export default function CourseAttendance() {
   }, [currentSession]);
 
   return (
-    <div className="container mx-auto p-4 md:p-6 space-y-4 md:space-y-6 max-w-7xl overflow-x-hidden">
-      {/* Course Selection */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-lg md:text-xl">{t('events.selectCourse')}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Select value={selectedCourseId} onValueChange={(v) => { setSelectedCourseId(v); setSelectedSessionId(null); }}>
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder={t('events.selectCourse')} />
-            </SelectTrigger>
-            <SelectContent>
-              {courses.map((course) => (
-                <SelectItem key={course.id} value={course.id}>
-                  {course.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </CardContent>
-      </Card>
-
-      {selectedCourseId && (
-        <>
+    <div className={embedded ? 'w-full overflow-x-hidden space-y-4' : 'container mx-auto p-4 md:p-6 space-y-4 md:space-y-6 max-w-7xl overflow-x-hidden'}>
           {/* Main Tabs */}
           <Card>
             <CardContent className="pt-4 md:pt-6">
-              <Tabs value={mainTab} onValueChange={(v) => setMainTab(v as typeof mainTab)}>
+              <Tabs value={embedded ? 'mark' : mainTab} onValueChange={(v) => setMainTab(v as typeof mainTab)}>
+                {!embedded && (
                 <TabsList className="grid w-full grid-cols-3 mb-4 md:mb-6">
                   <TabsTrigger value="mark" className="flex items-center gap-1.5 md:gap-2 text-xs md:text-sm">
                     <Users className="h-4 w-4 flex-shrink-0" />
@@ -572,28 +651,41 @@ export default function CourseAttendance() {
                     <span className="hidden sm:inline">{t('courses.attendance.courseReport') || 'Course Report'}</span>
                   </TabsTrigger>
                 </TabsList>
+                )}
 
                 {/* Mark Attendance Tab */}
                 <TabsContent value="mark" className="space-y-4 md:space-y-6">
-                  <CourseAttendanceGroupsPanel courseId={selectedCourseId} />
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6">
                     {/* Sessions List */}
                     <Card className="lg:col-span-1">
                       <CardHeader className="flex flex-row items-center justify-between pb-3">
                         <CardTitle className="text-base md:text-lg">{t('courses.sessions')}</CardTitle>
-                        <Button size="sm" onClick={() => setIsCreateDialogOpen(true)} className="flex-shrink-0">
+                        <Button size="sm" onClick={openCreateDialog} className="flex-shrink-0">
                           <Plus className="h-4 w-4" />
                           <span className="hidden sm:inline ml-2">{t('events.add')}</span>
                         </Button>
                       </CardHeader>
-                      <CardContent>
+                      <CardContent className="space-y-3">
+                        <Select value={courseFilter} onValueChange={setCourseFilter}>
+                          <SelectTrigger className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all">{t('courses.allCourses')}</SelectItem>
+                            {courses.map((course) => (
+                              <SelectItem key={course.id} value={course.id}>
+                                {course.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                         {sessionsLoading ? (
                           <p className="text-muted-foreground">{t('common.loading')}</p>
-                        ) : sessions.length === 0 ? (
+                        ) : listedSessions.length === 0 ? (
                           <p className="text-muted-foreground">{t('courses.attendance.noSessionsYet')}</p>
                         ) : (
                           <div className="space-y-2">
-                            {sessions.map((session) => {
+                            {listedSessions.map((session) => {
                               // Calculate additional stats from records if available
                               const records = session.records || [];
                               const totalStudents = session.records_count || records.length || 0;
@@ -641,6 +733,11 @@ export default function CourseAttendance() {
                                       </div>
                                       {session.session_title && (
                                         <p className="text-xs md:text-sm text-muted-foreground truncate mb-2">{session.session_title}</p>
+                                      )}
+                                      {sessionCourseLabel(session) && (
+                                        <p className="text-xs text-muted-foreground truncate mb-2">
+                                          {t('courses.attendance.sessionCourses')}: {sessionCourseLabel(session)}
+                                        </p>
                                       )}
                                       {session.attendance_group?.name && (
                                         <p className="text-xs text-muted-foreground truncate mb-2">
@@ -808,6 +905,7 @@ export default function CourseAttendance() {
                                     <TableHeader>
                                       <TableRow>
                                         <TableHead>{t('courses.attendance.student')}</TableHead>
+                                        {showCourseColumn && <TableHead>{t('courses.attendance.courseColumn')}</TableHead>}
                                         <TableHead>{t('courses.attendance.cardNumber')}</TableHead>
                                         <TableHead>{t('courses.attendance.status')}</TableHead>
                                       </TableRow>
@@ -815,13 +913,13 @@ export default function CourseAttendance() {
                                     <TableBody>
                                       {rosterLoading ? (
                                         <TableRow>
-                                          <TableCell colSpan={3} className="text-center py-8 text-muted-foreground">
+                                          <TableCell colSpan={rosterColumnCount} className="text-center py-8 text-muted-foreground">
                                             {t('courses.attendance.loadingStudents')}
                                           </TableCell>
                                         </TableRow>
                                       ) : orderedRoster.length === 0 ? (
                                         <TableRow>
-                                          <TableCell colSpan={3} className="text-center py-8 text-muted-foreground">
+                                          <TableCell colSpan={rosterColumnCount} className="text-center py-8 text-muted-foreground">
                                             {markingGroupId ? t('courses.attendance.noGroupStudents') : t('courses.attendance.noEnrolledStudents')}
                                           </TableCell>
                                         </TableRow>
@@ -836,6 +934,9 @@ export default function CourseAttendance() {
                                                   <p className="text-sm text-muted-foreground">{student.father_name}</p>
                                                 </div>
                                               </TableCell>
+                                              {showCourseColumn && (
+                                                <TableCell>{student.course?.name || '-'}</TableCell>
+                                              )}
                                               <TableCell>{student.card_number || student.admission_no || '-'}</TableCell>
                                               <TableCell>
                                                 <Select
@@ -894,6 +995,9 @@ export default function CourseAttendance() {
                                               <p className="font-medium text-sm">{student.full_name}</p>
                                               {student.father_name && (
                                                 <p className="text-xs text-muted-foreground mt-0.5">{student.father_name}</p>
+                                              )}
+                                              {showCourseColumn && student.course?.name && (
+                                                <p className="text-xs text-muted-foreground mt-0.5">{student.course.name}</p>
                                               )}
                                               <p className="text-xs text-muted-foreground mt-1">
                                                 {t('courses.attendance.cardNumber')}: {student.card_number || student.admission_no || '-'}
@@ -1036,6 +1140,23 @@ export default function CourseAttendance() {
                       </CardContent>
                     </Card>
                   </div>
+                  <div className="space-y-2">
+                    <Label className="text-sm">{t('courses.attendance.groupsTitle')}</Label>
+                    <Select value={groupCourseId || 'none'} onValueChange={(value) => setGroupCourseId(value === 'none' ? '' : value)}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder={t('courses.attendance.selectCourse')} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">{t('courses.attendance.selectCourse')}</SelectItem>
+                        {courses.map((course) => (
+                          <SelectItem key={course.id} value={course.id}>
+                            {course.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {groupCourseId && <CourseAttendanceGroupsPanel courseId={groupCourseId} />}
+                  </div>
                 </TabsContent>
 
                 {/* Session Report Tab */}
@@ -1058,6 +1179,7 @@ export default function CourseAttendance() {
                             {sessions.map((session) => (
                               <SelectItem key={session.id} value={session.id}>
                                 {formatDate(session.session_date)}
+                                {sessionCourseLabel(session) ? ` · ${sessionCourseLabel(session)}` : ''}
                                 {session.session_title && ` - ${session.session_title}`}
                               </SelectItem>
                             ))}
@@ -1084,7 +1206,21 @@ export default function CourseAttendance() {
                     <CardHeader className="pb-3">
                       <CardTitle className="text-base md:text-lg">{t('courses.attendance.courseReport') || 'Course Report'}</CardTitle>
                     </CardHeader>
-                    <CardContent>
+                    <CardContent className="space-y-4">
+                      <Select value={reportCourseId || 'none'} onValueChange={(value) => setReportCourseId(value === 'none' ? '' : value)}>
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder={t('courses.attendance.selectCourse')} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">{t('courses.attendance.selectCourse')}</SelectItem>
+                          {courses.map((course) => (
+                            <SelectItem key={course.id} value={course.id}>
+                              {course.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {reportCourseId ? (
                       <div className="overflow-x-auto">
                         <CourseReportTable
                           data={courseReport}
@@ -1093,38 +1229,101 @@ export default function CourseAttendance() {
                           onStatusChange={setCourseReportStatus}
                         />
                       </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">{t('courses.attendance.selectCourse')}</p>
+                      )}
                     </CardContent>
                   </Card>
                 </TabsContent>
               </Tabs>
             </CardContent>
           </Card>
-        </>
-      )}
 
       {/* Create Session Dialog */}
       <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
-        <DialogContent className="max-w-md w-[95vw] sm:w-full">
+        <DialogContent className="max-w-lg w-[95vw] sm:w-full max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-lg md:text-xl">{t('courses.attendance.createSession')}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4">
+          <form className="space-y-4" onSubmit={handleCreateSession}>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-sm md:text-base">{t('courses.attendance.selectCourses')}</Label>
+                {dialogCourseIds.length > 0 && (
+                  <span className="text-xs font-medium text-primary bg-primary/10 px-2 py-0.5 rounded-full">
+                    {t('courses.attendance.coursesSelected', { count: dialogCourseIds.length })}
+                  </span>
+                )}
+              </div>
+              {frequentCourseGroups.some((group) => group.ids.length > 1) && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-muted-foreground">{t('courses.attendance.frequentCourseGroups')}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {frequentCourseGroups.filter((group) => group.ids.length > 1).map((group) => (
+                      <button
+                        key={group.key}
+                        type="button"
+                        onClick={() => sessionForm.setValue('course_ids', group.ids, { shouldValidate: true })}
+                        className="inline-flex items-center gap-2 rounded-lg border bg-background px-3 py-2 text-left text-sm hover:border-primary/50 hover:bg-primary/5"
+                      >
+                        <span className="font-medium">{group.label}</span>
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-5">{group.count}x</Badge>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2 p-3 rounded-xl border bg-muted/20 min-h-[56px] max-h-44 overflow-y-auto">
+                {courses.map((course) => {
+                  const isSelected = dialogCourseIds.includes(course.id);
+                  return (
+                    <button
+                      key={course.id}
+                      type="button"
+                      onClick={() => toggleDialogCourse(course.id)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border',
+                        isSelected
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-background text-foreground border-border hover:border-primary/50'
+                      )}
+                    >
+                      {course.name}
+                    </button>
+                  );
+                })}
+                {courses.length === 0 && (
+                  <p className="text-xs text-muted-foreground">{t('courses.attendance.noCoursesAvailable')}</p>
+                )}
+              </div>
+              {sessionForm.formState.errors.course_ids && (
+                <p className="text-sm text-destructive">{sessionForm.formState.errors.course_ids.message}</p>
+              )}
+            </div>
             <div className="space-y-2">
               <Label className="text-sm md:text-base">{t('courses.attendance.date')}</Label>
-              <CalendarDatePicker date={sessionDate ? parseLocalDate(sessionDate) : undefined} onDateChange={(date) => setSessionDate(date ? dateToLocalYYYYMMDD(date) : "")} />
+              <CalendarDatePicker
+                date={sessionForm.watch('session_date') ? parseLocalDate(sessionForm.watch('session_date')) : undefined}
+                onDateChange={(date) => sessionForm.setValue('session_date', date ? dateToLocalYYYYMMDD(date) : '', { shouldValidate: true })}
+              />
+              {sessionForm.formState.errors.session_date && (
+                <p className="text-sm text-destructive">{sessionForm.formState.errors.session_date.message}</p>
+              )}
             </div>
             <div className="space-y-2">
               <Label className="text-sm md:text-base">{t('courses.attendance.titleOptional')}</Label>
               <Input
-                value={sessionTitle}
-                onChange={(e) => setSessionTitle(e.target.value)}
+                {...sessionForm.register('session_title')}
                 placeholder={t('courses.attendance.titlePlaceholder')}
                 className="text-sm md:text-base"
               />
             </div>
             <div className="space-y-2">
               <Label className="text-sm md:text-base">{t('courses.attendance.method')}</Label>
-              <Select value={sessionMethod} onValueChange={(v) => setSessionMethod(v as 'manual' | 'barcode')}>
+              <Select
+                value={sessionForm.watch('method')}
+                onValueChange={(value) => sessionForm.setValue('method', value as CourseAttendanceSessionFormData['method'])}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -1135,30 +1334,37 @@ export default function CourseAttendance() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
-              <Label className="text-sm md:text-base">{t('courses.attendance.sessionGroup')}</Label>
-              <Select value={sessionGroupId} onValueChange={setSessionGroupId}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t('courses.attendance.allStudents')}</SelectItem>
-                  {attendanceGroups.map((group) => (
-                    <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">{t('courses.attendance.sessionGroupHint')}</p>
-            </div>
-          </div>
-          <DialogFooter className="flex-col sm:flex-row gap-2 sm:gap-0">
-            <Button variant="outline" onClick={() => setIsCreateDialogOpen(false)} className="w-full sm:w-auto">
-              {t('common.cancel')}
-            </Button>
-            <Button onClick={handleCreateSession} disabled={createSession.isPending} className="w-full sm:w-auto">
-              {createSession.isPending ? t('courses.attendance.creating') : t('courses.attendance.createSession')}
-            </Button>
-          </DialogFooter>
+            {dialogCourseIds.length === 1 ? (
+              <div className="space-y-2">
+                <Label className="text-sm md:text-base">{t('courses.attendance.sessionGroup')}</Label>
+                <Select
+                  value={sessionForm.watch('attendance_group_id') || 'all'}
+                  onValueChange={(value) => sessionForm.setValue('attendance_group_id', value === 'all' ? '' : value)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t('courses.attendance.allStudents')}</SelectItem>
+                    {dialogGroups.map((group) => (
+                      <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">{t('courses.attendance.sessionGroupHint')}</p>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t('courses.attendance.groupOnlyForSingleCourse')}</p>
+            )}
+            <DialogFooter className="flex-col sm:flex-row gap-2 sm:gap-0">
+              <Button type="button" variant="outline" onClick={() => setIsCreateDialogOpen(false)} className="w-full sm:w-auto">
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" disabled={createSession.isPending} className="w-full sm:w-auto">
+                {createSession.isPending ? t('courses.attendance.creating') : t('courses.attendance.createSession')}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 

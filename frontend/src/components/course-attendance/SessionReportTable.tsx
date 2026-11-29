@@ -50,6 +50,8 @@ export function SessionReportTable({ data, isLoading }: SessionReportTableProps)
     );
   };
 
+  const showCourseColumn = new Set(data.map((item) => item.course_name).filter(Boolean)).size > 1;
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-8">
@@ -72,6 +74,7 @@ export function SessionReportTable({ data, isLoading }: SessionReportTableProps)
         <TableHeader>
           <TableRow>
             <TableHead>{t('courses.attendance.student')}</TableHead>
+            {showCourseColumn && <TableHead>{t('courses.attendance.courseColumn')}</TableHead>}
             <TableHead>{t('courses.attendance.cardNumber')}</TableHead>
             <TableHead>{t('courses.attendance.status')}</TableHead>
             <TableHead className="hidden md:table-cell">{t('courses.attendance.note') || 'Note'}</TableHead>
@@ -88,6 +91,9 @@ export function SessionReportTable({ data, isLoading }: SessionReportTableProps)
                   )}
                 </div>
               </TableCell>
+              {showCourseColumn && (
+                <TableCell>{item.course_name || '-'}</TableCell>
+              )}
               <TableCell>
                 {item.card_number || item.admission_no || '-'}
               </TableCell>

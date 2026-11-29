@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
@@ -23,8 +24,11 @@ class LibraryLoan extends Model
         'school_id',
         'book_id',
         'book_copy_id',
+        'distribution_group_id',
         'student_id',
         'staff_id',
+        'course_student_id',
+        'serial_number',
         'assigned_by',
         'loan_date',
         'due_date',
@@ -53,6 +57,16 @@ class LibraryLoan extends Model
                 $model->id = (string) Str::uuid();
             }
         });
+    }
+
+    public function distributionGroup(): BelongsTo
+    {
+        return $this->belongsTo(LibraryDistributionGroup::class, 'distribution_group_id');
+    }
+
+    public function courseStudent(): BelongsTo
+    {
+        return $this->belongsTo(CourseStudent::class, 'course_student_id');
     }
 
     public function copy()

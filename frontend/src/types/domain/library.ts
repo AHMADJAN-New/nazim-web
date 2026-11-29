@@ -50,13 +50,32 @@ export interface LibraryCopy {
   acquired_at?: string | null;
 }
 
+export type LibraryBorrowerType = 'student' | 'staff' | 'course_student';
+
+export interface LibraryDistributionGroup {
+  id: string;
+  organization_id: string;
+  school_id?: string | null;
+  borrower_type: LibraryBorrowerType;
+  student_id?: string | null;
+  staff_id?: string | null;
+  course_student_id?: string | null;
+  loan_date: string;
+  due_date?: string | null;
+  deposit_total: number | string;
+  notes?: string | null;
+}
+
 export interface LibraryLoan {
   id: string;
   organization_id: string;
   book_id: string;
   book_copy_id: string;
+  distribution_group_id?: string | null;
   student_id?: string | null;
   staff_id?: string | null;
+  course_student_id?: string | null;
+  serial_number?: string | null;
   assigned_by?: string | null;
   loan_date: string;
   due_date?: string | null;
@@ -67,6 +86,7 @@ export interface LibraryLoan {
   notes?: string | null;
   book?: LibraryBook;
   copy?: LibraryCopy;
+  distribution_group?: LibraryDistributionGroup | null;
   student?: {
     id: string;
     full_name?: string | null;
@@ -77,5 +97,11 @@ export interface LibraryLoan {
     id: string;
     first_name?: string | null;
     father_name?: string | null;
+  } | null;
+  course_student?: {
+    id: string;
+    full_name?: string | null;
+    father_name?: string | null;
+    admission_no?: string | null;
   } | null;
 }

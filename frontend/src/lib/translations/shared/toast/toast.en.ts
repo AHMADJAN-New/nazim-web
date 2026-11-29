@@ -463,7 +463,11 @@ export default {
       loanUpdated: "Book loan updated successfully",
       loanUpdateFailed: "Failed to update book loan",
       loanDeleted: "Book loan deleted successfully",
-      loanDeleteFailed: "Failed to delete book loan"
+      loanDeleteFailed: "Failed to delete book loan",
+      distributionCreated: "Distribution saved",
+      distributionCreateFailed: "Failed to save distribution",
+      distributionUpdated: "Distribution updated",
+      distributionUpdateFailed: "Failed to update distribution"
     },
     limitOverrideAdded: "Limit override added",
     licenseSigned: "License signed successfully",

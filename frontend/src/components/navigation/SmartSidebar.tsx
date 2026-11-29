@@ -580,7 +580,7 @@ export const SmartSidebar = memo(function SmartSidebar() {
   // Permission checks for specific child items
   const hasPermissionsPermission = useHasPermissionAndFeature('permissions.read'); // Assuming this permission exists for permissions management
   const hasRolesPermission = useHasPermissionAndFeature('roles.read'); // Permission for roles management
-  const hasAttendanceNavigation = hasAttendanceSessionsPermission || hasAttendanceReportsPermission;
+  const hasAttendanceNavigation = hasAttendanceSessionsPermission || hasAttendanceReportsPermission || hasCourseAttendancePermission;
 
   // Check if user is event user (profile already declared above)
   const isEventUser = profile?.is_event_user === true;
@@ -844,7 +844,7 @@ export const SmartSidebar = memo(function SmartSidebar() {
       })] : []),
       ...(hasAttendanceNavigation ? [asNavItem({
         titleKey: "attendance",
-        url: "/attendance",
+        url: hasAttendanceSessionsPermission ? "/attendance" : "/attendance/combined",
         icon: UserCheck,
         badge: null,
         priority: 2.2,
@@ -856,6 +856,12 @@ export const SmartSidebar = memo(function SmartSidebar() {
             titleKey: "attendance",
             url: "/attendance",
             icon: ClipboardCheck,
+          }] : []),
+          ...((hasAttendanceSessionsPermission || hasCourseAttendancePermission) ? [{
+            title: "Combined Attendance",
+            titleKey: "combinedAttendance",
+            url: "/attendance/combined",
+            icon: Layers,
           }] : []),
           ...(hasAttendanceSessionsPermission ? [{
             title: "Mark Attendance",

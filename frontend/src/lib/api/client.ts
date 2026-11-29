@@ -3077,6 +3077,24 @@ export const attendanceSessionsApi = {
     return apiClient.post(`/attendance-sessions/${id}/scan`, data);
   },
 
+  combinedScan: async (data: { code: string; status?: string; note?: string }) =>
+    apiClient.post<{
+      code: string;
+      name: string;
+      father_name?: string | null;
+      admission_no?: string | null;
+      marks: Array<{
+        kind: 'class' | 'course';
+        session_id: string;
+        record_id: string;
+        session_label?: string | null;
+        session_date: string;
+        target: string;
+        student_name?: string | null;
+        status: string;
+      }>;
+    }>('/attendance/combined-scan', data),
+
   scanFeed: async (id: string, params?: { limit?: number }) => {
     if (shouldUseLocal()) {
       return await desktopInvoke(DESKTOP_IPC_CHANNELS.attendanceSessionsScanFeed, { id, params });
@@ -3330,6 +3348,8 @@ export const libraryLoansApi = {
     book_copy_id: string;
     student_id?: string | null;
     staff_id?: string | null;
+    course_student_id?: string | null;
+    serial_number?: string | null;
     loan_date: string;
     due_date?: string | null;
     deposit_amount?: number;
@@ -3339,11 +3359,53 @@ export const libraryLoansApi = {
     return apiClient.post('/library-loans', data);
   },
 
+  createGroup: async (data: {
+    borrower_type: 'student' | 'staff' | 'course_student';
+    student_id?: string | null;
+    staff_id?: string | null;
+    course_student_id?: string | null;
+    loan_date: string;
+    due_date?: string | null;
+    notes?: string | null;
+    books: Array<{
+      book_id: string;
+      book_copy_id: string;
+      serial_number?: string | null;
+      deposit_amount?: number;
+    }>;
+  }) => {
+    return apiClient.post('/library-loans/groups', data);
+  },
+
+  updateGroup: async (
+    id: string,
+    data: {
+      borrower_type: 'student' | 'staff' | 'course_student';
+      student_id?: string | null;
+      staff_id?: string | null;
+      course_student_id?: string | null;
+      loan_date: string;
+      due_date?: string | null;
+      notes?: string | null;
+      books: Array<{
+        id?: string | null;
+        book_id: string;
+        book_copy_id: string;
+        serial_number?: string | null;
+        deposit_amount?: number;
+      }>;
+    },
+  ) => {
+    return apiClient.put(`/library-loans/groups/${id}`, data);
+  },
+
   update: async (
     id: string,
     data: {
       student_id?: string | null;
       staff_id?: string | null;
+      course_student_id?: string | null;
+      serial_number?: string | null;
       loan_date: string;
       due_date?: string | null;
       deposit_amount?: number;
@@ -3532,6 +3594,7 @@ export const courseAttendanceSessionsApi = {
 
   create: async (data: {
     course_id: string;
+    course_ids?: string[];
     attendance_group_id?: string | null;
     session_date: string;
     session_title?: string | null;
@@ -3546,12 +3609,15 @@ export const courseAttendanceSessionsApi = {
       session_title?: string | null;
       method?: string;
       remarks?: string | null;
+      course_id?: string;
+      course_ids?: string[];
+      attendance_group_id?: string | null;
     },
   ) => apiClient.put(`/course-attendance-sessions/${id}`, data),
 
   delete: async (id: string) => apiClient.delete(`/course-attendance-sessions/${id}`),
 
-  roster: async (params: { course_id: string }) =>
+  roster: async (params: { course_id?: string; session_id?: string; attendance_group_id?: string }) =>
     apiClient.get('/course-attendance-sessions/roster', params),
 
   markRecords: async (

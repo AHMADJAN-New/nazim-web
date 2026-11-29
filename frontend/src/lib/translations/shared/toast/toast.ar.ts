@@ -477,7 +477,11 @@ export default {
       loanUpdated: "تم تحديث إعارة الكتاب بنجاح",
       loanUpdateFailed: "فشل تحديث إعارة الكتاب",
       loanDeleted: "تم حذف إعارة الكتاب بنجاح",
-      loanDeleteFailed: "فشل حذف إعارة الكتاب"
+      loanDeleteFailed: "فشل حذف إعارة الكتاب",
+      distributionCreated: "تم حفظ التوزيع بنجاح",
+      distributionCreateFailed: "فشل حفظ التوزيع",
+      distributionUpdated: "تم تحديث التوزيع بنجاح",
+      distributionUpdateFailed: "فشل تحديث التوزيع"
     },
     limitOverrideAdded: "Limit override added",
     licenseSigned: "تم توقيع الترخيص بنجاح",

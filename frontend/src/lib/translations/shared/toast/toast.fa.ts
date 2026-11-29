@@ -463,7 +463,11 @@ export default {
       loanUpdated: "امانت کتاب با موفقیت به‌روزرسانی شد",
       loanUpdateFailed: "به‌روزرسانی امانت کتاب ناموفق بود",
       loanDeleted: "امانت کتاب با موفقیت حذف شد",
-      loanDeleteFailed: "حذف امانت کتاب ناموفق بود"
+      loanDeleteFailed: "حذف امانت کتاب ناموفق بود",
+      distributionCreated: "توزیع با موفقیت ذخیره شد",
+      distributionCreateFailed: "ذخیره توزیع ناموفق بود",
+      distributionUpdated: "توزیع با موفقیت به‌روزرسانی شد",
+      distributionUpdateFailed: "به‌روزرسانی توزیع ناموفق بود"
     },
     limitOverrideAdded: "تجاوز از حد اضافه شد",
     licenseSigned: "جواز با موفقیت امضا شد",

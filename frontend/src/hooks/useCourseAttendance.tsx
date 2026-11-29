@@ -25,6 +25,10 @@ export interface CourseAttendanceSession {
     id: string;
     name: string;
   };
+  courses?: Array<{
+    id: string;
+    name: string;
+  }>;
   attendance_group?: {
     id: string;
     name: string;
@@ -79,11 +83,16 @@ export interface CourseAttendanceGroup {
 
 export interface CourseRosterStudent {
   id: string;
+  course_id?: string;
   full_name: string;
   father_name: string;
   card_number: string | null;
   admission_no: string | null;
   status: string;
+  course?: {
+    id: string;
+    name: string;
+  } | null;
 }
 
 export const useCourseAttendanceSessions = (courseId?: string) => {
@@ -123,6 +132,7 @@ export const useCreateCourseAttendanceSession = () => {
   return useMutation({
     mutationFn: async (data: {
       course_id: string;
+      course_ids?: string[];
       attendance_group_id?: string | null;
       session_date: string;
       session_title?: string | null;
@@ -251,20 +261,29 @@ export const useDeleteCourseAttendanceGroup = () => {
   });
 };
 
-export const useCourseRoster = (courseId: string | undefined, attendanceGroupId?: string | null) => {
+export const useCourseRoster = (
+  courseId: string | undefined,
+  attendanceGroupId?: string | null,
+  sessionId?: string | null,
+) => {
   const { user, profile } = useAuth();
 
   return useQuery<CourseRosterStudent[]>({
-    queryKey: ['course-roster', courseId, attendanceGroupId ?? null, profile?.organization_id ?? null, profile?.default_school_id ?? null],
+    queryKey: ['course-roster', sessionId ?? null, courseId ?? null, attendanceGroupId ?? null, profile?.organization_id ?? null, profile?.default_school_id ?? null],
     queryFn: async () => {
-      if (!user || !profile?.organization_id || !profile.default_school_id || !courseId) return [];
+      if (!user || !profile?.organization_id || !profile.default_school_id) return [];
+      if (sessionId) {
+        const roster = await courseAttendanceSessionsApi.roster({ session_id: sessionId });
+        return roster as CourseRosterStudent[];
+      }
+      if (!courseId) return [];
       const roster = await courseAttendanceSessionsApi.roster({
         course_id: courseId,
         ...(attendanceGroupId ? { attendance_group_id: attendanceGroupId } : {}),
       });
       return roster as CourseRosterStudent[];
     },
-    enabled: !!user && !!profile?.organization_id && !!profile?.default_school_id && !!courseId && courseId.trim() !== '',
+    enabled: !!user && !!profile?.organization_id && !!profile?.default_school_id && (!!sessionId || (!!courseId && courseId.trim() !== '')),
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
@@ -347,6 +366,8 @@ export const useCloseCourseAttendanceSession = () => {
 
 export interface SessionReportItem {
   course_student_id: string;
+  course_id?: string;
+  course_name?: string | null;
   student_name: string;
   father_name: string | null;
   card_number: string | null;
