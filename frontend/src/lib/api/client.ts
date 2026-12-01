@@ -1406,6 +1406,19 @@ export const usersApi = {
   },
 };
 
+export const staffAttendanceApi = {
+  list: async () => apiClient.get('/staff-attendance/sessions'),
+  create: async (data: { session_date: string; method: 'manual' | 'barcode'; remarks?: string | null }) =>
+    apiClient.post('/staff-attendance/sessions', data),
+  roster: async (id: string) => apiClient.get(`/staff-attendance/sessions/${id}/roster`),
+  mark: async (id: string, records: Array<{ staff_id: string; status: string; note?: string | null }>) =>
+    apiClient.post(`/staff-attendance/sessions/${id}/records`, { records }),
+  scan: async (id: string, code: string, status?: string) =>
+    apiClient.post(`/staff-attendance/sessions/${id}/scan`, { code, status }),
+  close: async (id: string) => apiClient.post(`/staff-attendance/sessions/${id}/close`),
+  delete: async (id: string) => apiClient.delete(`/staff-attendance/sessions/${id}`),
+};
+
 export const staffApi = {
   list: async (params?: {
     organization_id?: string;
@@ -3366,6 +3379,7 @@ export const libraryLoansApi = {
     course_student_id?: string | null;
     loan_date: string;
     due_date?: string | null;
+    currency_id?: string | null;
     notes?: string | null;
     books: Array<{
       book_id: string;
@@ -3386,6 +3400,7 @@ export const libraryLoansApi = {
       course_student_id?: string | null;
       loan_date: string;
       due_date?: string | null;
+      currency_id?: string | null;
       notes?: string | null;
       books: Array<{
         id?: string | null;

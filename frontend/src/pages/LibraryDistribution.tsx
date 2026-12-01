@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { format } from 'date-fns';
 import { Plus, Search, BookCheck, RefreshCw, Calendar, User, X, Pencil, Trash2 } from 'lucide-react';
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useForm, Controller, FormProvider, useFieldArray } from 'react-hook-form';
 import * as z from 'zod';
 
@@ -33,6 +33,7 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { useCourseStudents } from '@/hooks/useCourseStudents';
+import { useCurrencies } from '@/hooks/useCurrencies';
 import { useLanguage } from '@/hooks/useLanguage';
 import {
     useLibraryLoans,
@@ -62,7 +63,10 @@ const bookLineSchema = z.object({
     book_id: z.string().uuid(),
     book_copy_id: z.string().uuid(),
     serial_number: z.string().max(100).optional().nullable(),
-    deposit_amount: z.number().min(0),
+    deposit_amount: z.preprocess((value) => {
+        const next = typeof value === 'number' ? value : Number(value);
+        return Number.isFinite(next) ? next : 0;
+    }, z.number().min(0)),
 });
 
 const loanSchema = z.object({
@@ -70,9 +74,10 @@ const loanSchema = z.object({
     student_id: z.string().nullable().optional(),
     staff_id: z.string().nullable().optional(),
     course_student_id: z.string().nullable().optional(),
+    currency_id: z.string().uuid().nullable().optional(),
     loan_date: z.string().min(1, 'library.loanDate'),
     due_date: z.string().nullable().optional(),
-    books: z.array(bookLineSchema).min(1, 'library.bookLinesEmpty'),
+    books: z.array(bookLineSchema),
 }).superRefine((data, ctx) => {
     const idForType = data.borrower_type === 'student'
         ? data.student_id
@@ -133,8 +138,13 @@ function bookPrice(book?: LibraryBook | null): number {
     return Number.isFinite(price) ? price : 0;
 }
 
-function formatAmount(value: number): string {
-    return Number.isFinite(value) ? value.toFixed(2) : '0.00';
+function formatAmount(value: number, currencyCode?: string | null): string {
+    const amount = Number.isFinite(value) ? value.toFixed(2) : '0.00';
+    return currencyCode ? `${amount} ${currencyCode}` : amount;
+}
+
+function currencyCodeOf(loans: LibraryLoan[]): string | null {
+    return loans[0]?.distribution_group?.currency?.code ?? null;
 }
 
 function bookCategoryName(book?: LibraryBook | null): string | null {
@@ -204,6 +214,7 @@ function emptyForm(): LoanFormData {
         student_id: null,
         staff_id: null,
         course_student_id: null,
+        currency_id: null,
         loan_date: defaultLoanDate,
         due_date: null,
         books: [],
@@ -231,6 +242,7 @@ export default function LibraryDistribution() {
     const [detailGroupKey, setDetailGroupKey] = useState<string | null>(null);
 
     const { data: profile } = useProfile();
+    const { data: currencies } = useCurrencies({ isActive: true });
     const { data: openLoans, isLoading: loansLoading } = useLibraryLoans(true);
     const { data: books } = useLibraryBooks();
     const { data: categories } = useLibraryCategories();
@@ -270,6 +282,15 @@ export default function LibraryDistribution() {
     const { fields, append, remove } = useFieldArray({ control, name: 'books' });
     const borrowerType = watch('borrower_type');
     const watchedBooks = watch('books');
+    const selectedCurrencyId = watch('currency_id');
+
+    useEffect(() => {
+        if (!isLoanDialogOpen || isEditing || selectedCurrencyId) return;
+        const base = currencies?.find((currency) => currency.isBase) ?? currencies?.[0];
+        if (base) {
+            setValue('currency_id', base.id);
+        }
+    }, [currencies, isEditing, isLoanDialogOpen, selectedCurrencyId, setValue]);
 
     const errorText = (message?: string) => {
         if (!message) return null;
@@ -529,6 +550,7 @@ export default function LibraryDistribution() {
             student_id: first.student_id ?? null,
             staff_id: first.staff_id ?? null,
             course_student_id: first.course_student_id ?? null,
+            currency_id: first.distribution_group?.currency_id ?? first.distribution_group?.currency?.id ?? null,
             loan_date: toDateInput(first.loan_date) || defaultLoanDate,
             due_date: toDateInput(first.due_date),
             books: lines,
@@ -572,11 +594,17 @@ export default function LibraryDistribution() {
             ? data.course_student_id
             : null;
 
+        if (data.books.length === 0 && !editingGroupId) {
+            formMethods.setError('books', { type: 'manual', message: 'library.bookLinesEmpty' });
+            return;
+        }
+
         const payload = {
             borrower_type: data.borrower_type,
             student_id: studentId,
             staff_id: staffId,
             course_student_id: courseStudentId,
+            currency_id: data.currency_id || null,
             loan_date: data.loan_date,
             due_date: data.due_date || null,
             books: data.books.map((line) => ({
@@ -657,6 +685,7 @@ export default function LibraryDistribution() {
         ];
     }, [categories, t]);
 
+    const selectedCurrency = currencies?.find((currency) => currency.id === selectedCurrencyId) ?? null;
     const booksError = errors.books && 'message' in errors.books
         ? errors.books.message
         : errors.books?.root?.message;
@@ -822,7 +851,7 @@ export default function LibraryDistribution() {
                                                 </div>
                                                 <div className="col-span-2 flex items-center justify-between gap-2 border-t pt-2">
                                                     <span className="text-xs text-muted-foreground">{t('library.guaranteeSum')}</span>
-                                                    <span className="font-medium tabular-nums">{formatAmount(group.guaranteeSum)}</span>
+                                                    <span className="font-medium tabular-nums">{formatAmount(group.guaranteeSum, currencyCodeOf(group.loans))}</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -883,7 +912,7 @@ export default function LibraryDistribution() {
                                                     ) : '—'}
                                                 </TableCell>
                                                 <TableCell className="align-middle font-medium tabular-nums">
-                                                    {formatAmount(group.guaranteeSum)}
+                                                    {formatAmount(group.guaranteeSum, currencyCodeOf(group.loans))}
                                                 </TableCell>
                                                 <TableCell className="align-middle text-end">
                                                     {hasUpdatePermission && (
@@ -962,7 +991,7 @@ export default function LibraryDistribution() {
                                 <div className="col-span-2 rounded-md border p-3 sm:col-span-1">
                                     <p className="text-xs text-muted-foreground">{t('library.guaranteeSum')}</p>
                                     <p className="mt-1 text-lg font-semibold tabular-nums">
-                                        {formatAmount(detailGroup.guaranteeSum)}
+                                        {formatAmount(detailGroup.guaranteeSum, currencyCodeOf(detailGroup.loans))}
                                     </p>
                                     <p className="mt-1 text-xs text-muted-foreground">
                                         {t('library.booksCount', { count: detailGroup.loans.length })}
@@ -994,7 +1023,7 @@ export default function LibraryDistribution() {
                                             </div>
                                             <div className="col-span-2">
                                                 <p className="text-xs text-muted-foreground">{t('library.guarantee')}</p>
-                                                <p className="tabular-nums">{formatAmount(Number(loan.deposit_amount) || 0)}</p>
+                                                <p className="tabular-nums">{formatAmount(Number(loan.deposit_amount) || 0, loan.distribution_group?.currency?.code)}</p>
                                             </div>
                                         </div>
                                         {loan.notes && (
@@ -1064,7 +1093,7 @@ export default function LibraryDistribution() {
                                                 <TableCell>{loan.serial_number || '—'}</TableCell>
                                                 <TableCell>{loan.copy?.copy_code || '—'}</TableCell>
                                                 <TableCell className="tabular-nums">
-                                                    {formatAmount(Number(loan.deposit_amount) || 0)}
+                                                    {formatAmount(Number(loan.deposit_amount) || 0, loan.distribution_group?.currency?.code)}
                                                 </TableCell>
                                                 {hasUpdatePermission && (
                                                     <TableCell className="text-end">
@@ -1208,11 +1237,37 @@ export default function LibraryDistribution() {
                                 </div>
 
                                 <div className="space-y-3 rounded-md border p-3">
-                                    <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between">
-                                        <Label>{t('library.booksInDistribution')}</Label>
-                                        <span className="text-sm font-medium">
-                                            {t('library.guaranteeSum')}: {formatAmount(guaranteeSum)}
-                                        </span>
+                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                                        <div className="space-y-1">
+                                            <Label>{t('library.booksInDistribution')}</Label>
+                                            <p className="text-sm font-medium">
+                                                {t('library.guaranteeSum')}: {formatAmount(guaranteeSum, selectedCurrency?.code)}
+                                            </p>
+                                        </div>
+                                        <div className="w-full sm:w-56">
+                                            <Label htmlFor="guarantee-currency">{t('finance.currency')}</Label>
+                                            <Controller
+                                                control={control}
+                                                name="currency_id"
+                                                render={({ field }) => (
+                                                    <Select
+                                                        value={field.value || undefined}
+                                                        onValueChange={field.onChange}
+                                                    >
+                                                        <SelectTrigger id="guarantee-currency">
+                                                            <SelectValue placeholder={t('finance.selectCurrency')} />
+                                                        </SelectTrigger>
+                                                        <SelectContent>
+                                                            {(currencies ?? []).map((currency) => (
+                                                                <SelectItem key={currency.id} value={currency.id}>
+                                                                    {currency.code}{currency.symbol ? ` (${currency.symbol})` : ''} — {currency.name}
+                                                                </SelectItem>
+                                                            ))}
+                                                        </SelectContent>
+                                                    </Select>
+                                                )}
+                                            />
+                                        </div>
                                     </div>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                         <Combobox
@@ -1246,7 +1301,6 @@ export default function LibraryDistribution() {
                                             {fields.map((field, index) => {
                                                 const copyId = watchedBooks?.[index]?.book_copy_id;
                                                 const meta = copyId ? lineMeta[copyId] : undefined;
-                                                const persisted = !!watchedBooks?.[index]?.loan_id;
                                                 return (
                                                     <li key={field.id} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end rounded-md border p-3">
                                                         <div className="md:col-span-4">
@@ -1266,36 +1320,25 @@ export default function LibraryDistribution() {
                                                         </div>
                                                         <div className="md:col-span-3">
                                                             <Label htmlFor={`guarantee-${field.id}`}>{t('library.guaranteeAmount')}</Label>
-                                                            <Controller
-                                                                control={control}
-                                                                name={`books.${index}.deposit_amount`}
-                                                                render={({ field: amountField }) => (
-                                                                    <Input
-                                                                        id={`guarantee-${field.id}`}
-                                                                        type="number"
-                                                                        min={0}
-                                                                        step="0.01"
-                                                                        value={Number.isFinite(amountField.value) ? amountField.value : 0}
-                                                                        onChange={(event) => {
-                                                                            const next = event.target.value === '' ? 0 : Number(event.target.value);
-                                                                            amountField.onChange(Number.isFinite(next) ? next : 0);
-                                                                        }}
-                                                                    />
-                                                                )}
+                                                            <Input
+                                                                id={`guarantee-${field.id}`}
+                                                                type="number"
+                                                                min={0}
+                                                                step="0.01"
+                                                                inputMode="decimal"
+                                                                {...formMethods.register(`books.${index}.deposit_amount`, { valueAsNumber: true })}
                                                             />
                                                         </div>
                                                         <div className="md:col-span-1 flex justify-end">
-                                                            {!persisted && (
-                                                                <Button
-                                                                    type="button"
-                                                                    variant="ghost"
-                                                                    size="icon"
-                                                                    onClick={() => remove(index)}
-                                                                    aria-label={t('library.removeBookLine')}
-                                                                >
-                                                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                                                </Button>
-                                                            )}
+                                                            <Button
+                                                                type="button"
+                                                                variant="ghost"
+                                                                size="icon"
+                                                                onClick={() => remove(index)}
+                                                                aria-label={t('library.removeBookLine')}
+                                                            >
+                                                                <X className="h-4 w-4" />
+                                                            </Button>
                                                         </div>
                                                     </li>
                                                 );

@@ -84,6 +84,7 @@ export default {
     staff: "الموظفون",
     staffManagement: "إدارة الموظفين",
     staffReports: "تقارير الموظفين",
+    staffAttendance: "حضور الموظفين",
     studentManagement: "إدارة الطلاب",
     studentReports: "تقارير الطلاب",
     studentHistory: "سجل الطالب",

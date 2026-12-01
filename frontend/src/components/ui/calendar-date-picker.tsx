@@ -361,6 +361,7 @@ export function CalendarDatePicker({
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <Button
+          type="button"
           variant="outline"
           className={cn(
             'h-10 w-full justify-between text-left font-normal px-2.5',
@@ -686,6 +687,7 @@ export function CalendarDateRangePicker({
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <Button
+          type="button"
           variant="outline"
           className={cn(
             'h-10 w-full justify-between text-left font-normal px-2.5',

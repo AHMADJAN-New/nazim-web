@@ -825,6 +825,12 @@ export const SmartSidebar = memo(function SmartSidebar() {
             url: "/staff",
             icon: UserRound,
           }] : []),
+          ...(hasStaffPermission ? [{
+            title: "Staff Attendance",
+            titleKey: "staffAttendance",
+            url: "/staff/attendance",
+            icon: UserCheck,
+          }] : []),
           ...(hasStaffReportsPermission ? [{
             title: "Staff Reports",
             titleKey: "staffReports",

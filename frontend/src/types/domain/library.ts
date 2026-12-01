@@ -63,6 +63,8 @@ export interface LibraryDistributionGroup {
   loan_date: string;
   due_date?: string | null;
   deposit_total: number | string;
+  currency_id?: string | null;
+  currency?: { id: string; code: string; name: string; symbol: string | null } | null;
   notes?: string | null;
 }
 

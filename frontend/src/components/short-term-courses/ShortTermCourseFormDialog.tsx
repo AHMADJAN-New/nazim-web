@@ -26,6 +26,17 @@ interface ShortTermCourseFormDialogProps {
   onSuccess?: () => void;
 }
 
+function dateOnly(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const head = value.trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(head) ? head : null;
+}
+
+function optionalNumber(value: number | undefined): number | null {
+  if (value === undefined || value === null || Number.isNaN(value)) return null;
+  return value;
+}
+
 interface CourseFormValues {
   name: string;
   description: string;
@@ -65,7 +76,7 @@ export const ShortTermCourseFormDialog = memo(function ShortTermCourseFormDialog
     },
   });
 
-  const { register, handleSubmit, control, reset, formState: { errors, isSubmitting } } = formMethods;
+  const { register, handleSubmit, control, reset, setError, formState: { errors, isSubmitting } } = formMethods;
 
   useEffect(() => {
     if (!open) return;
@@ -73,8 +84,8 @@ export const ShortTermCourseFormDialog = memo(function ShortTermCourseFormDialog
       reset({
         name: course.name || '',
         description: course.description || '',
-        startDate: course.startDate || '',
-        endDate: course.endDate || '',
+        startDate: dateOnly(course.startDate) || '',
+        endDate: dateOnly(course.endDate) || '',
         durationDays: course.durationDays ?? undefined,
         maxStudents: course.maxStudents ?? undefined,
         status: course.status || 'draft',
@@ -99,15 +110,22 @@ export const ShortTermCourseFormDialog = memo(function ShortTermCourseFormDialog
   }, [open, course, reset]);
 
   const onSubmit = async (values: CourseFormValues) => {
+    const startDate = dateOnly(values.startDate);
+    const endDate = dateOnly(values.endDate);
+    if (startDate && endDate && endDate < startDate) {
+      setError('endDate', { type: 'validate', message: t('validation.endDateAfterStart') });
+      return;
+    }
+
     const payload: Partial<ShortTermCourse> = {
       name: values.name,
       description: values.description || null,
-      startDate: values.startDate || null,
-      endDate: values.endDate || null,
-      durationDays: values.durationDays ?? null,
-      maxStudents: values.maxStudents ?? null,
+      startDate,
+      endDate,
+      durationDays: optionalNumber(values.durationDays),
+      maxStudents: optionalNumber(values.maxStudents),
       status: values.status,
-      feeAmount: values.feeAmount ?? null,
+      feeAmount: optionalNumber(values.feeAmount),
       instructorName: values.instructorName || null,
       location: values.location || null,
     };

@@ -90,6 +90,7 @@ export default {
     staffTypes: "Staff Types",
     staffManagement: "Staff Management",
     staffReports: "Staff Reports",
+    staffAttendance: "Staff Attendance",
     studentManagement: "Student Management",
     studentReports: "Student Reports",
     studentHistory: "Student History",

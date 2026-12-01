@@ -29,6 +29,7 @@ class LibraryDistributionGroup extends Model
         'loan_date',
         'due_date',
         'deposit_total',
+        'currency_id',
         'notes',
     ];
 
@@ -72,5 +73,10 @@ class LibraryDistributionGroup extends Model
     public function school(): BelongsTo
     {
         return $this->belongsTo(SchoolBranding::class, 'school_id');
+    }
+
+    public function currency(): BelongsTo
+    {
+        return $this->belongsTo(Currency::class, 'currency_id');
     }
 }

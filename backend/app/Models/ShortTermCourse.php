@@ -10,12 +10,14 @@ use Illuminate\Support\Str;
 
 class ShortTermCourse extends Model
 {
-    use HasFactory, SoftDeletes, LogsActivityWithContext;
+    use HasFactory, LogsActivityWithContext, SoftDeletes;
 
     protected $connection = 'pgsql';
+
     protected $table = 'short_term_courses';
 
     protected $keyType = 'string';
+
     public $incrementing = false;
 
     protected $fillable = [
@@ -42,8 +44,8 @@ class ShortTermCourse extends Model
     ];
 
     protected $casts = [
-        'start_date' => 'date',
-        'end_date' => 'date',
+        'start_date' => 'date:Y-m-d',
+        'end_date' => 'date:Y-m-d',
         'duration_days' => 'integer',
         'max_students' => 'integer',
         'fee_amount' => 'decimal:2',

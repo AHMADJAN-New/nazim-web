@@ -1,6 +1,17 @@
 import type * as Api from '@/types/api/shortTermCourse';
 import type { ShortTermCourse } from '@/types/domain/shortTermCourse';
 
+function toDateOnly(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const head = value.trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(head) ? head : null;
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  if (value === undefined || value === null || Number.isNaN(value)) return null;
+  return value;
+}
+
 export const mapShortTermCourseApiToDomain = (course: Api.ShortTermCourse): ShortTermCourse => ({
   id: course.id,
   organizationId: course.organization_id,
@@ -11,8 +22,8 @@ export const mapShortTermCourseApiToDomain = (course: Api.ShortTermCourse): Shor
   namePs: course.name_ps ?? null,
   nameFa: course.name_fa ?? null,
   description: course.description ?? null,
-  startDate: course.start_date ?? null,
-  endDate: course.end_date ?? null,
+  startDate: toDateOnly(course.start_date),
+  endDate: toDateOnly(course.end_date),
   durationDays: course.duration_days ?? null,
   maxStudents: course.max_students ?? null,
   status: course.status,
@@ -34,12 +45,12 @@ export const mapShortTermCourseDomainToInsert = (course: Partial<ShortTermCourse
   name_ps: course.namePs ?? null,
   name_fa: course.nameFa ?? null,
   description: course.description ?? null,
-  start_date: course.startDate ?? null,
-  end_date: course.endDate ?? null,
-  duration_days: course.durationDays ?? null,
-  max_students: course.maxStudents ?? null,
+  start_date: toDateOnly(course.startDate),
+  end_date: toDateOnly(course.endDate),
+  duration_days: finiteOrNull(course.durationDays),
+  max_students: finiteOrNull(course.maxStudents),
   status: course.status,
-  fee_amount: course.feeAmount ?? null,
+  fee_amount: finiteOrNull(course.feeAmount),
   instructor_name: course.instructorName ?? null,
   location: course.location ?? null,
 });
@@ -53,12 +64,12 @@ export const mapShortTermCourseDomainToUpdate = (
   name_ps: course.namePs,
   name_fa: course.nameFa,
   description: course.description,
-  start_date: course.startDate,
-  end_date: course.endDate,
-  duration_days: course.durationDays,
-  max_students: course.maxStudents,
+  start_date: toDateOnly(course.startDate ?? null),
+  end_date: toDateOnly(course.endDate ?? null),
+  duration_days: finiteOrNull(course.durationDays),
+  max_students: finiteOrNull(course.maxStudents),
   status: course.status,
-  fee_amount: course.feeAmount,
+  fee_amount: finiteOrNull(course.feeAmount),
   instructor_name: course.instructorName,
   location: course.location,
 });

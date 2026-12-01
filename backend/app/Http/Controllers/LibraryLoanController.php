@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CourseStudent;
+use App\Models\Currency;
 use App\Models\LibraryBook;
 use App\Models\LibraryCopy;
 use App\Models\LibraryDistributionGroup;
@@ -347,17 +348,7 @@ class LibraryLoanController extends Controller
         DB::transaction(function () use ($loan) {
             $groupId = $loan->distribution_group_id;
 
-            if (! $loan->returned_at && $loan->copy && $loan->copy->status === 'loaned') {
-                $otherOpenLoan = LibraryLoan::where('book_copy_id', $loan->book_copy_id)
-                    ->where('id', '!=', $loan->id)
-                    ->whereNull('returned_at')
-                    ->exists();
-
-                if (! $otherOpenLoan) {
-                    $loan->copy->update(['status' => 'available']);
-                }
-            }
-
+            $this->releaseLoanCopy($loan);
             $loan->delete();
 
             if ($groupId) {
@@ -519,6 +510,7 @@ class LibraryLoanController extends Controller
 
         $currentSchoolId = $this->getCurrentSchoolId($request);
         $borrower = $this->borrowerFromType($data, $profile->organization_id, $currentSchoolId);
+        $this->assertCurrency($data['currency_id'] ?? null, $profile->organization_id, $currentSchoolId);
         $this->assertUniqueCopies($data['books']);
 
         $group = DB::transaction(function () use ($data, $user, $profile, $currentSchoolId, $borrower, $request) {
@@ -532,6 +524,7 @@ class LibraryLoanController extends Controller
                 'loan_date' => $data['loan_date'],
                 'due_date' => $data['due_date'] ?? null,
                 'deposit_total' => 0,
+                'currency_id' => $data['currency_id'] ?? null,
                 'notes' => $data['notes'] ?? null,
             ]);
 
@@ -564,9 +557,12 @@ class LibraryLoanController extends Controller
                 \Log::warning('Failed to log library distribution: '.$e->getMessage());
             }
 
-            return $group->fresh()->load(['loans' => function ($query) {
-                $query->with($this->loanRelations());
-            }]);
+            return $group->fresh()->load([
+                'currency',
+                'loans' => function ($query) {
+                    $query->with($this->loanRelations());
+                },
+            ]);
         });
 
         return response()->json($group, 201);
@@ -595,7 +591,7 @@ class LibraryLoanController extends Controller
             return response()->json(['error' => 'Invalid distribution ID format'], 400);
         }
 
-        $data = $request->validate($this->groupRules());
+        $data = $request->validate($this->groupRules(false));
         $currentSchoolId = $this->getCurrentSchoolId($request);
 
         $group = LibraryDistributionGroup::query()
@@ -608,7 +604,21 @@ class LibraryLoanController extends Controller
             return response()->json(['error' => 'Distribution not found'], 404);
         }
 
+        if (($data['books'] ?? []) === []) {
+            $group->load('loans.copy');
+            DB::transaction(function () use ($group) {
+                foreach ($group->loans as $loan) {
+                    $this->releaseLoanCopy($loan);
+                    $loan->delete();
+                }
+                $group->delete();
+            });
+
+            return response()->noContent();
+        }
+
         $borrower = $this->borrowerFromType($data, $profile->organization_id, $currentSchoolId);
+        $this->assertCurrency($data['currency_id'] ?? null, $profile->organization_id, $currentSchoolId);
         $this->assertUniqueCopies($data['books']);
 
         $group = DB::transaction(function () use ($data, $group, $borrower, $profile, $currentSchoolId, $user) {
@@ -619,6 +629,7 @@ class LibraryLoanController extends Controller
                 'course_student_id' => $borrower['course_student_id'],
                 'loan_date' => $data['loan_date'],
                 'due_date' => $data['due_date'] ?? null,
+                'currency_id' => array_key_exists('currency_id', $data) ? $data['currency_id'] : $group->currency_id,
                 'notes' => array_key_exists('notes', $data) ? $data['notes'] : $group->notes,
             ]);
 
@@ -665,21 +676,25 @@ class LibraryLoanController extends Controller
             }
 
             if ($touchedIds !== []) {
-                LibraryLoan::query()
+                $omitted = LibraryLoan::query()
                     ->where('distribution_group_id', $group->id)
                     ->whereNotIn('id', $touchedIds)
-                    ->update([
-                        'student_id' => $borrower['student_id'],
-                        'staff_id' => $borrower['staff_id'],
-                        'course_student_id' => $borrower['course_student_id'],
-                    ]);
+                    ->get();
+
+                foreach ($omitted as $omittedLoan) {
+                    $this->releaseLoanCopy($omittedLoan);
+                    $omittedLoan->delete();
+                }
             }
 
             $this->syncGroupDepositTotal($group->id);
 
-            return $group->fresh()->load(['loans' => function ($query) {
-                $query->with($this->loanRelations());
-            }]);
+            return $group->fresh()->load([
+                'currency',
+                'loans' => function ($query) {
+                    $query->with($this->loanRelations());
+                },
+            ]);
         });
 
         return response()->json($group);
@@ -691,7 +706,7 @@ class LibraryLoanController extends Controller
     private function loanRelations(): array
     {
         return [
-            'distributionGroup',
+            'distributionGroup.currency',
             'book' => function ($builder) {
                 $builder->with('category');
             },
@@ -711,7 +726,7 @@ class LibraryLoanController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function groupRules(): array
+    private function groupRules(bool $requireBook = true): array
     {
         return [
             'borrower_type' => 'required|in:student,staff,course_student',
@@ -721,12 +736,13 @@ class LibraryLoanController extends Controller
             'loan_date' => 'required|date',
             'due_date' => 'nullable|date',
             'notes' => 'nullable|string',
-            'books' => 'required|array|min:1',
+            'books' => $requireBook ? 'required|array|min:1' : 'present|array',
             'books.*.id' => 'nullable|uuid',
             'books.*.book_id' => 'required|uuid',
             'books.*.book_copy_id' => 'required|uuid',
             'books.*.serial_number' => 'nullable|string|max:100',
             'books.*.deposit_amount' => 'nullable|numeric|min:0',
+            'currency_id' => 'nullable|uuid',
         ];
     }
 
@@ -904,6 +920,48 @@ class LibraryLoanController extends Controller
         $copy->update(['status' => 'loaned']);
 
         return $loan;
+    }
+
+    private function assertCurrency(?string $currencyId, string $organizationId, string $schoolId): void
+    {
+        if (! $currencyId) {
+            return;
+        }
+
+        $exists = Currency::query()
+            ->where('id', $currencyId)
+            ->where('organization_id', $organizationId)
+            ->where('school_id', $schoolId)
+            ->whereNull('deleted_at')
+            ->exists();
+
+        if (! $exists) {
+            throw ValidationException::withMessages([
+                'currency_id' => ['Select a currency that belongs to this school'],
+            ]);
+        }
+    }
+
+    private function releaseLoanCopy(LibraryLoan $loan): void
+    {
+        if ($loan->returned_at || ! $loan->book_copy_id) {
+            return;
+        }
+
+        $copy = $loan->copy;
+        if (! $copy || $copy->status !== 'loaned') {
+            return;
+        }
+
+        $otherOpenLoan = LibraryLoan::query()
+            ->where('book_copy_id', $loan->book_copy_id)
+            ->where('id', '!=', $loan->id)
+            ->whereNull('returned_at')
+            ->exists();
+
+        if (! $otherOpenLoan) {
+            $copy->update(['status' => 'available']);
+        }
     }
 
     private function syncGroupDepositTotal(?string $groupId): void

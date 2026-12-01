@@ -11,16 +11,30 @@ import { calendarState } from './calendarState';
 import { MONTH_NAMES, SHORT_MONTH_NAMES } from './datePreferences';
 import type { Language } from './i18n';
 
+function coerceDate(date: Date | string): Date | null {
+  if (date instanceof Date) {
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  const value = date.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split('-').map(Number);
+    const local = new Date(year, month - 1, day);
+    return Number.isNaN(local.getTime()) ? null : local;
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 /**
  * Format a date according to the user's preferred calendar
  * This is a drop-in replacement for the existing formatDate function
  */
 export function formatDate(date: Date | string, locale?: string): string {
   try {
-    const dateObj = typeof date === 'string' ? new Date(date) : date;
+    const dateObj = coerceDate(date);
 
     // Check for invalid date
-    if (isNaN(dateObj.getTime())) {
+    if (!dateObj) {
       return 'Invalid Date';
     }
 
@@ -57,17 +71,8 @@ export function formatDate(date: Date | string, locale?: string): string {
 export function formatDateTime(date: Date | string, locale?: string): string {
   try {
     // Ensure we have a valid Date object
-    let dateObj: Date;
-    if (date instanceof Date) {
-      dateObj = date;
-    } else if (typeof date === 'string') {
-      dateObj = new Date(date);
-    } else {
-      return 'Invalid Date';
-    }
-
-    // Check if dateObj is a valid Date instance
-    if (!(dateObj instanceof Date) || isNaN(dateObj.getTime())) {
+    const dateObj = coerceDate(date);
+    if (!dateObj) {
       return 'Invalid Date';
     }
 
@@ -110,10 +115,10 @@ export function formatDateTime(date: Date | string, locale?: string): string {
  */
 export function formatShortDate(date: Date | string, locale?: string): string {
   try {
-    const dateObj = typeof date === 'string' ? new Date(date) : date;
+    const dateObj = coerceDate(date);
 
     // Check for invalid date
-    if (isNaN(dateObj.getTime())) {
+    if (!dateObj) {
       return 'Invalid Date';
     }
 
@@ -150,10 +155,10 @@ export function formatShortDate(date: Date | string, locale?: string): string {
  */
 export function formatDatePattern(date: Date | string, pattern: string, locale?: string): string {
   try {
-    const dateObj = typeof date === 'string' ? new Date(date) : date;
+    const dateObj = coerceDate(date);
 
     // Check for invalid date
-    if (isNaN(dateObj.getTime())) {
+    if (!dateObj) {
       return 'Invalid Date';
     }
 

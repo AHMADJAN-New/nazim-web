@@ -90,6 +90,7 @@ export default {
     staffTypes: "انواع کارمندان",
     staffManagement: "مدیریت کارمندان",
     staffReports: "گزارشات کارمندان",
+    staffAttendance: "حاضري کارمندان",
     studentManagement: "مدیریت شاگردان",
     studentReports: "گزارشات شاگردان",
     studentHistory: "تاریخچه شاگرد",

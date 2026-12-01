@@ -90,6 +90,7 @@ export default {
     staffTypes: "د کارکوونکو ډولونه",
     staffManagement: "د کارکوونکو مدیریت",
     staffReports: "د کارکوونکو راپورونه",
+    staffAttendance: "د کارکوونکو حاضري",
     studentManagement: "د زده کوونکو مدیریت",
     studentReports: "د زده کوونکو راپورونه",
     studentHistory: "د زده کوونکي تاریخچه",

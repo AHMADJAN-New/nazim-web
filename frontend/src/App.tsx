@@ -107,6 +107,7 @@ import {
   TeacherSubjectAssignments,
   StaffTypesManagement,
   StaffList,
+  StaffAttendance,
   Students,
   StudentsImport,
   StudentAdmissions,
@@ -1567,6 +1568,13 @@ const App = () => (
                       <PermissionRoute permission="grades.read">
                         <Suspense fallback={<PageSkeleton />}>
                           <GradesManagement />
+                        </Suspense>
+                      </PermissionRoute>
+                    } />
+                    <Route path="/staff/attendance" element={
+                      <PermissionRoute permission="staff.read">
+                        <Suspense fallback={<PageSkeleton />}>
+                          <StaffAttendance />
                         </Suspense>
                       </PermissionRoute>
                     } />

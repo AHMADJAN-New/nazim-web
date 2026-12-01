@@ -2,23 +2,26 @@
 
 namespace App\Models;
 
+use App\Services\CodeGenerator;
 use App\Traits\LogsActivityWithContext;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
-use App\Services\CodeGenerator;
 use Spatie\Activitylog\LogOptions;
 
 class Staff extends Model
 {
-    use HasFactory, SoftDeletes, LogsActivityWithContext;
+    use HasFactory, LogsActivityWithContext, SoftDeletes;
 
     protected $connection = 'pgsql';
+
     protected $table = 'staff';
 
     protected $keyType = 'string';
+
     public $incrementing = false;
+
     protected $primaryKey = 'id';
 
     protected $fillable = [
@@ -27,6 +30,7 @@ class Staff extends Model
         'organization_id',
         'employee_id',
         'staff_code',
+        'card_number',
         'staff_type',
         'staff_type_id',
         'school_id',
@@ -82,7 +86,7 @@ class Staff extends Model
             ->logOnlyDirty()
             ->logOnly(['first_name', 'father_name', 'staff_type', 'status', 'position', 'school_id'])
             ->dontSubmitEmptyLogs()
-            ->setDescriptionForEvent(fn(string $eventName) => "Staff {$eventName}: {$this->first_name}");
+            ->setDescriptionForEvent(fn (string $eventName) => "Staff {$eventName}: {$this->first_name}");
     }
 
     /**
@@ -96,9 +100,9 @@ class Staff extends Model
             if (empty($model->id)) {
                 $model->id = (string) Str::uuid();
             }
-            
+
             // Generate staff_code if not provided and organization_id exists
-            if (empty($model->staff_code) && !empty($model->organization_id)) {
+            if (empty($model->staff_code) && ! empty($model->organization_id)) {
                 $model->staff_code = CodeGenerator::generateStaffCode($model->organization_id);
             }
         });
@@ -184,4 +188,3 @@ class Staff extends Model
         return $query->where('staff_type_id', $staffTypeId);
     }
 }
-

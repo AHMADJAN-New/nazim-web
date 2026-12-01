@@ -12,9 +12,9 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BuildingController;
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\ClassController;
-use App\Http\Controllers\CombinedAttendanceScanController;
 use App\Http\Controllers\ClassSubjectController;
 use App\Http\Controllers\ClassSubjectTemplateController;
+use App\Http\Controllers\CombinedAttendanceScanController;
 use App\Http\Controllers\CombinedExamResultCardController;
 use App\Http\Controllers\CourseAttendanceGroupController;
 use App\Http\Controllers\CourseAttendanceSessionController;
@@ -88,6 +88,7 @@ use App\Http\Controllers\ScheduleSlotController;
 use App\Http\Controllers\SchoolAdmissionRulesController;
 use App\Http\Controllers\SchoolBrandingController;
 use App\Http\Controllers\ShortTermCourseController;
+use App\Http\Controllers\StaffAttendanceController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\StaffDocumentController;
 use App\Http\Controllers\StaffReportController;
@@ -640,6 +641,18 @@ Route::middleware(['auth:sanctum', 'organization', 'subscription:read'])->group(
             Route::post('/rooms', [RoomController::class, 'store']);
             Route::put('/rooms/{room}', [RoomController::class, 'update']);
             Route::delete('/rooms/{room}', [RoomController::class, 'destroy']);
+        });
+
+        // Staff attendance (manual and card)
+        Route::get('/staff-attendance/sessions', [StaffAttendanceController::class, 'index']);
+        Route::get('/staff-attendance/sessions/{id}', [StaffAttendanceController::class, 'show']);
+        Route::get('/staff-attendance/sessions/{id}/roster', [StaffAttendanceController::class, 'roster']);
+        Route::middleware(['subscription:write'])->group(function () {
+            Route::post('/staff-attendance/sessions', [StaffAttendanceController::class, 'store']);
+            Route::post('/staff-attendance/sessions/{id}/records', [StaffAttendanceController::class, 'mark']);
+            Route::post('/staff-attendance/sessions/{id}/scan', [StaffAttendanceController::class, 'scan']);
+            Route::post('/staff-attendance/sessions/{id}/close', [StaffAttendanceController::class, 'close']);
+            Route::delete('/staff-attendance/sessions/{id}', [StaffAttendanceController::class, 'destroy']);
         });
 
         // Staff (core feature with limit enforcement)

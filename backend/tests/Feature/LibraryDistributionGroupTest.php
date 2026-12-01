@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\CourseStudent;
+use App\Models\Currency;
 use App\Models\LibraryBook;
 use App\Models\LibraryCopy;
 use App\Models\LibraryDistributionGroup;
@@ -218,6 +219,126 @@ class LibraryDistributionGroupTest extends TestCase
         $this->assertSame('99', LibraryLoan::find($loanId)->serial_number);
         $this->assertSame('loaned', $copyB->fresh()->status);
         $this->assertSame(2, LibraryLoan::query()->where('distribution_group_id', $groupId)->count());
+    }
+
+    public function test_guarantee_can_differ_from_the_book_price_and_stores_the_school_currency(): void
+    {
+        [$user, $organization, $school] = $this->libraryContext();
+        $this->grantLoanPermissions($user, $organization->id);
+        $student = Student::factory()->create([
+            'organization_id' => $organization->id,
+            'school_id' => $school->id,
+        ]);
+        $currency = Currency::factory()->create([
+            'organization_id' => $organization->id,
+            'school_id' => $school->id,
+            'code' => 'AFN',
+            'name' => 'Afghan Afghani',
+        ]);
+        [$book, $copy] = $this->bookWithCopy($organization->id, $school->id, 25);
+
+        $response = $this->jsonAs($user, 'POST', '/api/library-loans/groups', [
+            'borrower_type' => 'student',
+            'student_id' => $student->id,
+            'loan_date' => '2026-12-01',
+            'currency_id' => $currency->id,
+            'books' => [[
+                'book_id' => $book->id,
+                'book_copy_id' => $copy->id,
+                'deposit_amount' => 7,
+            ]],
+        ]);
+
+        $response->assertCreated();
+        $this->assertSame($currency->id, $response->json('currency_id'));
+        $loan = LibraryLoan::query()->where('distribution_group_id', $response->json('id'))->first();
+        $this->assertEquals(7.0, (float) $loan->deposit_amount);
+        $this->assertEquals(25.0, (float) $book->fresh()->price);
+    }
+
+    public function test_a_book_removed_from_the_group_is_deleted_and_the_copy_is_available(): void
+    {
+        [$user, $organization, $school] = $this->libraryContext();
+        $this->grantLoanPermissions($user, $organization->id);
+        $student = Student::factory()->create([
+            'organization_id' => $organization->id,
+            'school_id' => $school->id,
+        ]);
+        [$bookA, $copyA] = $this->bookWithCopy($organization->id, $school->id, 10);
+        [$bookB, $copyB] = $this->bookWithCopy($organization->id, $school->id, 8);
+
+        $created = $this->jsonAs($user, 'POST', '/api/library-loans/groups', [
+            'borrower_type' => 'student',
+            'student_id' => $student->id,
+            'loan_date' => '2026-12-01',
+            'books' => [
+                [
+                    'book_id' => $bookA->id,
+                    'book_copy_id' => $copyA->id,
+                    'deposit_amount' => 10,
+                ],
+                [
+                    'book_id' => $bookB->id,
+                    'book_copy_id' => $copyB->id,
+                    'deposit_amount' => 4,
+                ],
+            ],
+        ]);
+        $created->assertCreated();
+        $groupId = $created->json('id');
+        $kept = LibraryLoan::query()->where('book_copy_id', $copyA->id)->first();
+
+        $updated = $this->jsonAs($user, 'PUT', '/api/library-loans/groups/'.$groupId, [
+            'borrower_type' => 'student',
+            'student_id' => $student->id,
+            'loan_date' => '2026-12-01',
+            'books' => [[
+                'id' => $kept->id,
+                'book_id' => $bookA->id,
+                'book_copy_id' => $copyA->id,
+                'deposit_amount' => 6,
+            ]],
+        ]);
+
+        $updated->assertOk();
+        $this->assertSame(1, LibraryLoan::query()->where('distribution_group_id', $groupId)->count());
+        $this->assertEquals(6.0, (float) $kept->fresh()->deposit_amount);
+        $this->assertSame('available', $copyB->fresh()->status);
+        $this->assertSame('loaned', $copyA->fresh()->status);
+    }
+
+    public function test_removing_every_book_deletes_the_distribution_and_frees_the_copies(): void
+    {
+        [$user, $organization, $school] = $this->libraryContext();
+        $this->grantLoanPermissions($user, $organization->id);
+        $student = Student::factory()->create([
+            'organization_id' => $organization->id,
+            'school_id' => $school->id,
+        ]);
+        [$book, $copy] = $this->bookWithCopy($organization->id, $school->id, 10);
+
+        $created = $this->jsonAs($user, 'POST', '/api/library-loans/groups', [
+            'borrower_type' => 'student',
+            'student_id' => $student->id,
+            'loan_date' => '2026-12-01',
+            'books' => [[
+                'book_id' => $book->id,
+                'book_copy_id' => $copy->id,
+                'deposit_amount' => 10,
+            ]],
+        ]);
+        $created->assertCreated();
+
+        $updated = $this->jsonAs($user, 'PUT', '/api/library-loans/groups/'.$created->json('id'), [
+            'borrower_type' => 'student',
+            'student_id' => $student->id,
+            'loan_date' => '2026-12-01',
+            'books' => [],
+        ]);
+
+        $updated->assertNoContent();
+        $this->assertNull(LibraryDistributionGroup::find($created->json('id')));
+        $this->assertSame('available', $copy->fresh()->status);
     }
 
     /**
