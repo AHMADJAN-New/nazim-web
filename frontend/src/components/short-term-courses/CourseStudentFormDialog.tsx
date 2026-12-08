@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, memo, useState as useReactState, useState } from 'react';
+import { useEffect, memo, useMemo, useState as useReactState, useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 
 import { CourseStudentDocumentsPanel } from './CourseStudentDocumentsPanel';
@@ -95,7 +95,17 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
   const pictureUpload = useCourseStudentPictureUpload();
   const queryClient = useQueryClient();
 
-  const openCourses = (courses || []).filter((c) => c.status === 'open' || c.status === 'draft');
+  // Keep the student's current course selectable even if it is no longer open/draft
+  const courseOptions = useMemo(() => {
+    const options = (courses || []).filter((c) => c.status === 'open' || c.status === 'draft');
+    if (student?.courseId && courses) {
+      const current = courses.find((c) => c.id === student.courseId);
+      if (current && !options.some((c) => c.id === current.id)) {
+        options.unshift(current);
+      }
+    }
+    return options;
+  }, [courses, student?.courseId]);
 
   const form = useForm<StudentFormValues>({
     defaultValues: {
@@ -348,12 +358,12 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
                           control={control}
                           rules={{ required: t('courses.registrationForm.courseRequired') }}
                           render={({ field }) => (
-                            <Select value={field.value} onValueChange={field.onChange} disabled={isEdit}>
+                            <Select value={field.value} onValueChange={field.onChange}>
                               <SelectTrigger>
                                 <SelectValue placeholder={t('events.selectCourse')} />
                               </SelectTrigger>
                               <SelectContent>
-                                {openCourses.map((course) => (
+                                {courseOptions.map((course) => (
                                   <SelectItem key={course.id} value={course.id}>
                                     {course.name}
                                   </SelectItem>

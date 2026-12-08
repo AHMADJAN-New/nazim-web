@@ -154,6 +154,51 @@ class CourseStudentFeeStatusAndDocumentsTest extends TestCase
         $this->assertSame(0, CourseStudentDocument::where('course_student_id', $student->id)->count());
     }
 
+    public function test_updating_course_student_can_change_course(): void
+    {
+        $user = $this->authenticate([], [], null, null, null, ['withRole' => false]);
+        $organization = $this->getUserOrganization($user);
+        $school = $this->getUserSchool($user);
+        $this->grantCourseStudentPermissions($user, $organization->id);
+
+        $originalCourse = ShortTermCourse::create([
+            'organization_id' => $organization->id,
+            'school_id' => $school->id,
+            'name' => 'Irshad-us-Sarf',
+            'status' => 'open',
+        ]);
+
+        $correctCourse = ShortTermCourse::create([
+            'organization_id' => $organization->id,
+            'school_id' => $school->id,
+            'name' => 'Tajweed',
+            'status' => 'open',
+        ]);
+
+        $student = CourseStudent::create([
+            'organization_id' => $organization->id,
+            'school_id' => $school->id,
+            'course_id' => $originalCourse->id,
+            'admission_no' => 'CS-COURSE-FIX',
+            'registration_date' => now()->toDateString(),
+            'completion_status' => 'enrolled',
+            'full_name' => 'Zaid',
+            'fee_paid' => false,
+            'fee_status' => 'pending',
+        ]);
+
+        $response = $this->jsonAs($user, 'PUT', '/api/course-students/'.$student->id, [
+            'course_id' => $correctCourse->id,
+        ]);
+
+        $response->assertOk();
+        $response->assertJsonPath('course_id', $correctCourse->id);
+        $this->assertDatabaseHas('course_students', [
+            'id' => $student->id,
+            'course_id' => $correctCourse->id,
+        ]);
+    }
+
     private function grantCourseStudentPermissions($user, string $organizationId): void
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();

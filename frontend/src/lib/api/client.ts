@@ -3532,6 +3532,7 @@ export const courseStudentsApi = {
     organization_id?: string;
     course_id?: string;
     status?: string;
+    residency_type_id?: string;
     page?: number;
     per_page?: number;
   }) => apiClient.get('/course-students', params),

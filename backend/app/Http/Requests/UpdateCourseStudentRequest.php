@@ -54,6 +54,7 @@ class UpdateCourseStudentRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'course_id' => ['sometimes', 'uuid', 'exists:short_term_courses,id'],
             'main_student_id' => ['nullable', 'uuid'],
             'admission_no' => ['sometimes', 'string', 'max:255'],
             'registration_date' => ['sometimes', 'date'],

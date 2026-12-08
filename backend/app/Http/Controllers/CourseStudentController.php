@@ -63,6 +63,10 @@ class CourseStudentController extends Controller
             $query->where('completion_status', $request->completion_status);
         }
 
+        if ($request->filled('residency_type_id')) {
+            $query->where('residency_type_id', $request->residency_type_id);
+        }
+
         // Support pagination if page and per_page parameters are provided
         if ($request->has('page') || $request->has('per_page')) {
             $perPage = $request->input('per_page', 25);
@@ -294,6 +298,33 @@ class CourseStudentController extends Controller
 
         $payload = $request->validated();
         unset($payload['organization_id'], $payload['school_id']);
+
+        // Allow correcting mistaken course assignment on edit
+        if (array_key_exists('course_id', $payload) && $payload['course_id'] !== $student->course_id) {
+            $targetCourse = ShortTermCourse::where('organization_id', $profile->organization_id)
+                ->where('school_id', $currentSchoolId)
+                ->whereNull('deleted_at')
+                ->find($payload['course_id']);
+
+            if (! $targetCourse) {
+                return response()->json(['error' => 'Course not found'], 404);
+            }
+
+            if ($student->main_student_id) {
+                $duplicateEnrollment = CourseStudent::where('course_id', $payload['course_id'])
+                    ->where('main_student_id', $student->main_student_id)
+                    ->where('id', '!=', $student->id)
+                    ->whereNull('deleted_at')
+                    ->exists();
+
+                if ($duplicateEnrollment) {
+                    return response()->json([
+                        'error' => 'Student is already enrolled in the selected course',
+                    ], 409);
+                }
+            }
+        }
+
         $payload = $this->normalizeCourseStudentData($payload);
         $payload = $this->syncFeeStatusFields($payload);
         $student->update($payload);

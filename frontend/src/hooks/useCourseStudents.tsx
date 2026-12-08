@@ -20,21 +20,46 @@ export interface CourseStudentsSummary {
 }
 
 
-export const useCourseStudents = (courseId?: string, usePaginated?: boolean, queryEnabled = true) => {
+export interface CourseStudentsListFilters {
+  residencyTypeId?: string | null;
+}
+
+export const useCourseStudents = (
+  courseId?: string,
+  usePaginated?: boolean,
+  queryEnabled = true,
+  filters?: CourseStudentsListFilters,
+) => {
   const { user, profile } = useAuth();
   const { page, pageSize, setPage, setPageSize, updateFromMeta, paginationState } = usePagination({
     initialPage: 1,
     initialPageSize: 10,
   });
+  const residencyTypeId = filters?.residencyTypeId || null;
 
   const { data, isLoading, error, refetch } = useQuery<CourseStudent[] | PaginatedResponse<Api.CourseStudent>>({
-    queryKey: ['course-students', courseId ?? 'all', profile?.organization_id ?? null, profile?.default_school_id ?? null, usePaginated ? page : undefined, usePaginated ? pageSize : undefined],
+    queryKey: [
+      'course-students',
+      courseId ?? 'all',
+      profile?.organization_id ?? null,
+      profile?.default_school_id ?? null,
+      residencyTypeId,
+      usePaginated ? page : undefined,
+      usePaginated ? pageSize : undefined,
+    ],
     queryFn: async () => {
       if (!user || !profile) return [];
-      const params: { course_id?: string; organization_id?: string; page?: number; per_page?: number } = {
+      const params: {
+        course_id?: string;
+        organization_id?: string;
+        residency_type_id?: string;
+        page?: number;
+        per_page?: number;
+      } = {
         organization_id: profile.organization_id || undefined,
       };
       if (courseId) params.course_id = courseId;
+      if (residencyTypeId) params.residency_type_id = residencyTypeId;
       if (usePaginated) {
         params.page = page;
         params.per_page = pageSize;

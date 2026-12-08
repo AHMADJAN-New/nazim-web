@@ -60,7 +60,9 @@ import {
   useIssueCertificate,
   useCopyToMain,
 } from '@/hooks/useCourseStudents';
+import { useAuth } from '@/hooks/useAuth';
 import { useLanguage } from '@/hooks/useLanguage';
+import { useResidencyTypes } from '@/hooks/useResidencyTypes';
 import { useShortTermCourses } from '@/hooks/useShortTermCourses';
 import { formatDate, formatDateTime } from '@/lib/utils';
 import type { CourseStudent } from '@/types/domain/courseStudent';
@@ -123,16 +125,10 @@ const StudentRow = ({
         {student.guardianName || '-'}
       </TableCell>
       <TableCell className="hidden lg:table-cell text-sm">
-        {student.guardianPhone || '-'}
+        {student.residencyTypeName || '-'}
       </TableCell>
       <TableCell className="hidden lg:table-cell text-sm">
-        {student.phone || '-'}
-      </TableCell>
-      <TableCell className="hidden md:table-cell text-sm">
-        {student.birthYear || '-'}
-      </TableCell>
-      <TableCell className="hidden md:table-cell text-sm">
-        {student.age || '-'}
+        {student.guardianPhone || '-'}
       </TableCell>
       <TableCell className="hidden md:table-cell text-sm">
         {student.registrationDate 
@@ -216,6 +212,7 @@ const CourseStudents = () => {
   const [status, setStatus] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [selectedCourseId, setSelectedCourseId] = useState<string>(courseIdFromUrl || 'all');
+  const [residencyTypeId, setResidencyTypeId] = useState<string>('all');
 
   const [formDialogOpen, setFormDialogOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<CourseStudent | null>(null);
@@ -236,13 +233,25 @@ const CourseStudents = () => {
     }
   }, [courseIdFromUrl]);
 
+  const { profile } = useAuth();
   const effectiveCourseId = selectedCourseId === 'all' ? undefined : selectedCourseId;
-  const { data: students, isLoading, error, pagination, summary: apiSummary, page, pageSize, setPage, setPageSize, refetch } = useCourseStudents(effectiveCourseId, true);
+  const effectiveResidencyTypeId = residencyTypeId === 'all' ? null : residencyTypeId;
+  const { data: students, isLoading, error, pagination, summary: apiSummary, page, pageSize, setPage, setPageSize, refetch } = useCourseStudents(
+    effectiveCourseId,
+    true,
+    true,
+    { residencyTypeId: effectiveResidencyTypeId },
+  );
   const { data: courses } = useShortTermCourses();
+  const { data: residencyTypes = [] } = useResidencyTypes(profile?.organization_id || undefined);
   
   // Type assertions to ensure domain types
   const typedStudents = (students || []) as CourseStudent[];
   const typedCourses = (courses || []) as ShortTermCourse[];
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedCourseId, residencyTypeId, setPage]);
 
   const deleteMutation = useDeleteCourseStudent();
   const markCompletedMutation = useMarkCompleted();
@@ -452,7 +461,7 @@ const CourseStudents = () => {
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-5">
             <div className="space-y-2">
               <Label>{t('certificateTemplates.course')}</Label>
               <Select value={selectedCourseId} onValueChange={setSelectedCourseId}>
@@ -481,6 +490,22 @@ const CourseStudents = () => {
                   <SelectItem value="completed">{t('courses.completed')}</SelectItem>
                   <SelectItem value="dropped">{t('courses.dropped')}</SelectItem>
                   <SelectItem value="failed">{t('courses.failed')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>{t('courses.registrationForm.residencyType')}</Label>
+              <Select value={residencyTypeId} onValueChange={setResidencyTypeId}>
+                <SelectTrigger>
+                  <SelectValue placeholder={t('subjects.all')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('subjects.all')}</SelectItem>
+                  {residencyTypes.map((type) => (
+                    <SelectItem key={type.id} value={type.id}>
+                      {type.name}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -520,10 +545,8 @@ const CourseStudents = () => {
                         <TableHead>{t('examReports.admissionNo')}</TableHead>
                       <TableHead className="hidden lg:table-cell">{t('certificateTemplates.course')}</TableHead>
                       <TableHead className="hidden lg:table-cell">{t('students.guardianName')}</TableHead>
+                      <TableHead className="hidden lg:table-cell">{t('courses.registrationForm.residencyType')}</TableHead>
                       <TableHead className="hidden lg:table-cell">{t('events.phone')}</TableHead>
-                      <TableHead className="hidden lg:table-cell">{t('courses.registrationForm.phoneNumber')}</TableHead>
-                      <TableHead className="hidden md:table-cell">{t('students.birthYear')}</TableHead>
-                      <TableHead className="hidden md:table-cell">{t('students.age')}</TableHead>
                       <TableHead className="hidden md:table-cell">{t('courses.registration')}</TableHead>
                       <TableHead>{t('events.status')}</TableHead>
                       <TableHead className="w-[50px]">{t('events.actions')}</TableHead>
@@ -547,7 +570,7 @@ const CourseStudents = () => {
                       ))
                     ) : (
                       <TableRow>
-                        <TableCell colSpan={13} className="py-8 text-center text-muted-foreground">
+                        <TableCell colSpan={11} className="py-8 text-center text-muted-foreground">
                           {typedStudents.length === 0 
                             ? t('courses.noCourseStudentsFound')
                             : t('courses.noStudentsMatchFilters')}
