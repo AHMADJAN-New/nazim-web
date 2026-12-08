@@ -74,7 +74,9 @@ export const useLibraryBooks = (usePaginated?: boolean, search?: string) => {
     },
     enabled: !!user && !!profile && !profileLoading && !isEventUser, // Disable for event users and wait for profile
     staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+    placeholderData: (previousData) => previousData,
   });
 
   // Update pagination state from API response

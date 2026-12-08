@@ -20,6 +20,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useCurrencies } from '@/hooks/useCurrencies';
 import { useFinanceAccounts } from '@/hooks/useFinance';
+import { useDebounce } from '@/hooks/useDebounce';
 import { useLibraryBooks, useCreateLibraryBook, useUpdateLibraryBook, useDeleteLibraryBook, useCreateLibraryCopy, useLibraryLoans } from '@/hooks/useLibrary';
 import { useLibraryCategories } from '@/hooks/useLibraryCategories';
 import { useStaff } from '@/hooks/useStaff';
@@ -130,6 +131,7 @@ export default function LibraryBooks() {
     const [viewBook, setViewBook] = useState<LibraryBook | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [categoryFilter, setCategoryFilter] = useState<string>('all');
+    const debouncedSearch = useDebounce(searchQuery, 300);
 
     const { 
         data: books, 
@@ -139,7 +141,7 @@ export default function LibraryBooks() {
         pageSize,
         setPage,
         setPageSize,
-    } = useLibraryBooks(true, searchQuery);
+    } = useLibraryBooks(true, debouncedSearch.trim());
     const { data: categories } = useLibraryCategories();
     const { data: allLoans } = useLibraryLoans(false); // Get all loans for history
     const typedAllLoans = (allLoans as LibraryLoan[]) || [];
@@ -200,10 +202,10 @@ export default function LibraryBooks() {
         return books;
     }, [books, categoryFilter]);
 
-    // Reset pagination when filters change
+    // Reset pagination when the committed search or category changes, not on each keystroke.
     useEffect(() => {
         setPage(1);
-    }, [searchQuery, categoryFilter, setPage]);
+    }, [debouncedSearch, categoryFilter, setPage]);
 
     const handleOpenDialog = (book?: LibraryBook) => {
         if (book) {
@@ -494,7 +496,9 @@ export default function LibraryBooks() {
         },
     });
 
-    if (isLoading) {
+    const showInitialLoader = isLoading && !searchQuery && (!Array.isArray(books) || books.length === 0);
+
+    if (showInitialLoader) {
         return (
             <div className="flex items-center justify-center min-h-[400px]">
                 <LoadingSpinner />

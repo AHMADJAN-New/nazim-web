@@ -897,7 +897,7 @@ class LibraryLoanController extends Controller
 
         $deposit = array_key_exists('deposit_amount', $line) && $line['deposit_amount'] !== null
             ? $line['deposit_amount']
-            : ($book->price ?? 0);
+            : 0;
 
         $loan = LibraryLoan::create([
             'organization_id' => $organizationId,

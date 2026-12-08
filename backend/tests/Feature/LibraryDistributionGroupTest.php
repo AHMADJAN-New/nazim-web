@@ -221,6 +221,33 @@ class LibraryDistributionGroupTest extends TestCase
         $this->assertSame(2, LibraryLoan::query()->where('distribution_group_id', $groupId)->count());
     }
 
+    public function test_omitted_guarantee_stays_zero_instead_of_copying_the_book_price(): void
+    {
+        [$user, $organization, $school] = $this->libraryContext();
+        $this->grantLoanPermissions($user, $organization->id);
+        $student = Student::factory()->create([
+            'organization_id' => $organization->id,
+            'school_id' => $school->id,
+        ]);
+        [$book, $copy] = $this->bookWithCopy($organization->id, $school->id, 25);
+
+        $response = $this->jsonAs($user, 'POST', '/api/library-loans/groups', [
+            'borrower_type' => 'student',
+            'student_id' => $student->id,
+            'loan_date' => '2026-12-01',
+            'books' => [[
+                'book_id' => $book->id,
+                'book_copy_id' => $copy->id,
+            ]],
+        ]);
+
+        $response->assertCreated();
+        $loan = LibraryLoan::query()->where('book_copy_id', $copy->id)->first();
+        $this->assertNotNull($loan);
+        $this->assertEquals(0.0, (float) $loan->deposit_amount);
+        $this->assertEquals(25.0, (float) $book->fresh()->price);
+    }
+
     public function test_guarantee_can_differ_from_the_book_price_and_stores_the_school_currency(): void
     {
         [$user, $organization, $school] = $this->libraryContext();

@@ -132,12 +132,6 @@ function borrowerTypeOf(loan: LibraryLoan): LibraryBorrowerType {
     return loan.distribution_group?.borrower_type ?? 'student';
 }
 
-function bookPrice(book?: LibraryBook | null): number {
-    if (!book || book.price === null || book.price === undefined) return 0;
-    const price = typeof book.price === 'string' ? parseFloat(book.price) : book.price;
-    return Number.isFinite(price) ? price : 0;
-}
-
 function formatAmount(value: number, currencyCode?: string | null): string {
     const amount = Number.isFinite(value) ? value.toFixed(2) : '0.00';
     return currencyCode ? `${amount} ${currencyCode}` : amount;
@@ -574,7 +568,7 @@ export default function LibraryDistribution() {
             book_id: book.id,
             book_copy_id: copy.id,
             serial_number: draftSerial.trim(),
-            deposit_amount: bookPrice(book),
+            deposit_amount: 0,
         });
         setLineMeta((current) => ({
             ...current,
