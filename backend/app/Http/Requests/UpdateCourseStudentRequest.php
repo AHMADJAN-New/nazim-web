@@ -22,7 +22,7 @@ class UpdateCourseStudentRequest extends FormRequest
             'nationality', 'preferred_language', 'previous_school', 'guardian_name', 'guardian_relation',
             'guardian_phone', 'guardian_tazkira', 'guardian_picture_path', 'home_address', 'zamin_name',
             'zamin_phone', 'zamin_tazkira', 'zamin_address', 'emergency_contact_name', 'emergency_contact_phone',
-            'family_income', 'picture_path', 'disability_status', 'completion_status', 'grade',
+            'family_income', 'picture_path', 'disability_status', 'completion_status', 'grade', 'fee_status', 'residency_type_id',
         ];
         $data = $this->all();
         foreach ($stringKeys as $key) {
@@ -63,6 +63,7 @@ class UpdateCourseStudentRequest extends FormRequest
             'certificate_issued' => ['nullable', 'boolean'],
             'certificate_issued_date' => ['nullable', 'date'],
             'fee_paid' => ['nullable', 'boolean'],
+            'fee_status' => ['nullable', 'in:waived,partial,pending,paid,installments'],
             'fee_paid_date' => ['nullable', 'date'],
             'fee_amount' => ['nullable', 'numeric', 'min:0'],
             'card_number' => ['nullable', 'string', 'max:255'],
@@ -102,6 +103,7 @@ class UpdateCourseStudentRequest extends FormRequest
             'picture_path' => ['nullable', 'string', 'max:255'],
             'is_orphan' => ['nullable', 'boolean'],
             'disability_status' => ['nullable', 'string', 'max:255'],
+            'residency_type_id' => ['nullable', 'uuid', 'exists:residency_types,id'],
         ];
     }
 }

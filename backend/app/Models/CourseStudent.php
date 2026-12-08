@@ -33,6 +33,7 @@ class CourseStudent extends Model
         'certificate_template_id',
         'certificate_number',
         'fee_paid',
+        'fee_status',
         'fee_paid_date',
         'fee_amount',
         'card_number',
@@ -72,6 +73,7 @@ class CourseStudent extends Model
         'picture_path',
         'is_orphan',
         'disability_status',
+        'residency_type_id',
     ];
 
     protected $casts = [
@@ -119,6 +121,11 @@ class CourseStudent extends Model
     public function mainStudent()
     {
         return $this->belongsTo(Student::class, 'main_student_id');
+    }
+
+    public function residencyType()
+    {
+        return $this->belongsTo(ResidencyType::class, 'residency_type_id');
     }
 
     public function disciplineRecords()

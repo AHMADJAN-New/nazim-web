@@ -364,26 +364,13 @@ const CourseStudents = () => {
   };
 
   const handleEnrollFromMain = () => {
-    // If no course is selected, show a message or allow course selection in dialog
-    if (!selectedCourse || selectedCourseId === 'all') {
-      // If viewing all courses, we need to select a course first
-      // For now, we'll show the dialog and let user know they need to select a course
-      // Or we can update the dialog to allow course selection
-      if (openCourses.length > 0) {
-        // Use first open course as default, or show course selector in dialog
-        const firstCourse = openCourses[0];
-        if (firstCourse) {
-          setSelectedCourse(firstCourse);
-          setSelectedCourseId(firstCourse.id);
-          setEnrollDialogOpen(true);
-        }
-      } else {
-        // Show message that no open courses are available
-        alert(t('courses.noOpenCoursesMessage'));
-      }
-    } else {
-      setEnrollDialogOpen(true);
+    if (openCourses.length === 0) {
+      alert(t('courses.noOpenCoursesMessage'));
+      return;
     }
+    // Do not force the first open course when filter is "all".
+    // EnrollFromMainDialog lets the user pick the target course.
+    setEnrollDialogOpen(true);
   };
 
   const openCourses = typedCourses.filter((c) => c.status === 'open' || c.status === 'draft');

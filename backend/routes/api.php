@@ -21,6 +21,7 @@ use App\Http\Controllers\CourseAttendanceSessionController;
 use App\Http\Controllers\CourseDocumentController;
 use App\Http\Controllers\CourseStudentController;
 use App\Http\Controllers\CourseStudentDisciplineRecordController;
+use App\Http\Controllers\CourseStudentDocumentController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExamAbsencePenaltyController;
 use App\Http\Controllers\ExamAttendanceController;
@@ -1297,6 +1298,16 @@ Route::middleware(['auth:sanctum', 'organization', 'subscription:read'])->group(
                 Route::put('/course-student-discipline-records/{id}', [CourseStudentDisciplineRecordController::class, 'update']);
                 Route::delete('/course-student-discipline-records/{id}', [CourseStudentDisciplineRecordController::class, 'destroy']);
                 Route::post('/course-student-discipline-records/{id}/resolve', [CourseStudentDisciplineRecordController::class, 'resolve']);
+            });
+        });
+
+        // Course student documents (requires short_courses feature)
+        Route::middleware(['feature:short_courses'])->group(function () {
+            Route::get('/course-students/{id}/documents', [CourseStudentDocumentController::class, 'index']);
+            Route::get('/course-student-documents/{id}/download', [CourseStudentDocumentController::class, 'download']);
+            Route::middleware(['subscription:write'])->group(function () {
+                Route::post('/course-students/{id}/documents', [CourseStudentDocumentController::class, 'store']);
+                Route::delete('/course-student-documents/{id}', [CourseStudentDocumentController::class, 'destroy']);
             });
         });
 

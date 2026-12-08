@@ -22,6 +22,7 @@ import { useEnrollFromMain } from '@/hooks/useCourseStudents';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useStudents } from '@/hooks/useStudents';
 import { dateToLocalYYYYMMDD, parseLocalDate } from '@/lib/dateUtils';
+import { resolveSelectedCourse } from '@/lib/short-term-courses/resolveSelectedCourse';
 import type { ShortTermCourse } from '@/types/domain/shortTermCourse';
 
 interface EnrollFromMainDialogProps {
@@ -45,16 +46,20 @@ export const EnrollFromMainDialog = memo(function EnrollFromMainDialog({
   const [selectedCourseId, setSelectedCourseId] = useState<string>(course?.id || '');
   const [registrationDate, setRegistrationDate] = useState(dateToLocalYYYYMMDD(new Date()));
   const [feePaid, setFeePaid] = useState(false);
-  
-  // Update selectedCourseId when course prop changes
+
+  // Prefer the dialog Select value. The course prop is only an initial default.
   useEffect(() => {
-    if (course?.id) {
-      setSelectedCourseId(course.id);
-    }
-  }, [course?.id]);
-  
-  const selectedCourse = course || (courses?.find(c => c.id === selectedCourseId));
-  const openCourses = courses?.filter(c => c.status === 'open' || c.status === 'draft') || [];
+    if (!open) return;
+    setSelectedCourseId(course?.id || '');
+    setSelectedIds([]);
+    setSearch('');
+  }, [open, course?.id]);
+
+  const openCourses = courses?.filter((c) => c.status === 'open' || c.status === 'draft') || [];
+  const selectedCourse = useMemo(
+    () => resolveSelectedCourse(selectedCourseId, openCourses.length ? openCourses : courses, course),
+    [selectedCourseId, openCourses, courses, course],
+  );
 
   const { data: studentsData, isLoading, error } = useStudents(undefined, false);
   const enrollMutation = useEnrollFromMain();

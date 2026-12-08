@@ -102,9 +102,9 @@ export default function CourseDashboard() {
     const activeCourses = courses.filter((c) => c.status === 'open').length;
     const closedCourses = courses.filter((c) => c.status === 'closed').length;
     const totalStudents = allStudents.length;
-    const completedStudents = allStudents.filter((s) => s.status === 'completed').length;
-    const droppedStudents = allStudents.filter((s) => s.status === 'dropped').length;
-    const activeStudents = allStudents.filter((s) => s.status === 'enrolled').length;
+    const completedStudents = allStudents.filter((s) => s.completionStatus === 'completed').length;
+    const droppedStudents = allStudents.filter((s) => s.completionStatus === 'dropped').length;
+    const activeStudents = allStudents.filter((s) => s.completionStatus === 'enrolled').length;
 
     return {
       totalCourses: courses.length,
@@ -158,7 +158,7 @@ export default function CourseDashboard() {
         student_name: student.fullName || '-',
         father_name: student.fatherName || '-',
         course_name: course?.name || '-',
-        status: student.status || '-',
+        status: student.completionStatus || '-',
         registration_date: student.registrationDate ? formatDate(student.registrationDate) : '-',
         attendance_rate: `${Math.round(student.attendance_rate || 0)}%`,
       };
@@ -187,7 +187,7 @@ export default function CourseDashboard() {
         `"${student.fullName}"`,
         `"${student.fatherName}"`,
         `"${course?.name || ''}"`,
-        student.status,
+        student.completionStatus,
         student.registrationDate || '',
         student.completionDate || '',
       ];
@@ -217,9 +217,9 @@ export default function CourseDashboard() {
       const course = courses.find((c) => c.id === student.courseId);
       tableBody.push([
         student.fullName,
-        student.fatherName,
+        student.fatherName || '',
         course?.name || '',
-        student.status.charAt(0).toUpperCase() + student.status.slice(1),
+        (student.completionStatus || '-').charAt(0).toUpperCase() + (student.completionStatus || '-').slice(1),
         student.registrationDate ? formatDate(student.registrationDate) : '-',
       ]);
     });
@@ -232,7 +232,7 @@ export default function CourseDashboard() {
         { text: `${t('courses.generated')} ${format(new Date(), 'MMM d, yyyy HH:mm')}`, style: 'subheader' },
         { text: '\n' },
         {
-          text: `${t('examReports.summary')}: ${courseStudents.length} ${t('table.students') || 'students'}, ${courseStudents.filter((s) => s.status === 'completed').length} ${t('courses.completed')}, ${courseStudents.filter((s) => s.status === 'dropped').length} ${t('courses.dropped')}`,
+          text: `${t('examReports.summary')}: ${courseStudents.length} ${t('table.students') || 'students'}, ${courseStudents.filter((s) => s.completionStatus === 'completed').length} ${t('courses.completed')}, ${courseStudents.filter((s) => s.completionStatus === 'dropped').length} ${t('courses.dropped')}`,
           style: 'summary',
         },
         { text: '\n\n' },
@@ -456,14 +456,14 @@ export default function CourseDashboard() {
                         <TableCell>
                           <Badge
                             variant={
-                              student.status === 'completed'
+                              student.completionStatus === 'completed'
                                 ? 'default'
-                                : student.status === 'dropped'
+                                : student.completionStatus === 'dropped'
                                 ? 'destructive'
                                 : 'secondary'
                             }
                           >
-                            {student.status}
+                            {student.completionStatus}
                           </Badge>
                         </TableCell>
                         <TableCell>
@@ -507,8 +507,8 @@ export default function CourseDashboard() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {courses.slice(0, 6).map((course) => {
           const students = allStudents.filter((s) => s.courseId === course.id);
-          const completed = students.filter((s) => s.status === 'completed').length;
-          const dropped = students.filter((s) => s.status === 'dropped').length;
+          const completed = students.filter((s) => s.completionStatus === 'completed').length;
+          const dropped = students.filter((s) => s.completionStatus === 'dropped').length;
           const completionRate = students.length > 0 ? Math.round((completed / students.length) * 100) : 0;
 
           return (

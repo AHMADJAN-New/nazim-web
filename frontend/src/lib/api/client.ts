@@ -3557,6 +3557,32 @@ export const courseStudentsApi = {
   ) => apiClient.post(`/course-students/${id}/enroll-to-new-course`, data),
 };
 
+export const courseStudentDocumentsApi = {
+  list: async (courseStudentId: string) =>
+    apiClient.get(`/course-students/${courseStudentId}/documents`),
+
+  create: async (
+    courseStudentId: string,
+    file: File,
+    documentType: string,
+    description?: string | null,
+  ) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('document_type', documentType);
+    if (description) {
+      formData.append('description', description);
+    }
+    return apiClient.post(`/course-students/${courseStudentId}/documents`, formData, {
+      headers: {},
+    });
+  },
+
+  delete: async (id: string) => apiClient.delete(`/course-student-documents/${id}`),
+
+  downloadUrl: (id: string) => `/api/course-student-documents/${id}/download`,
+};
+
 // Course student discipline records API
 export const courseStudentDisciplineRecordsApi = {
   list: async (courseStudentId: string) =>

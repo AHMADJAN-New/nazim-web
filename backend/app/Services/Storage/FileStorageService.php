@@ -38,6 +38,8 @@ class FileStorageService
 
     private const PATH_COURSES = 'courses';
 
+    private const PATH_COURSE_STUDENTS = 'course-students';
+
     private const PATH_EXAMS = 'exams';
 
     private const PATH_DMS = 'dms';
@@ -298,6 +300,32 @@ class FileStorageService
         $filePath = $this->storeFile($file, $path, self::DISK_PRIVATE);
 
         // Update storage usage after successful storage
+        $this->updateStorageUsage($file, $organizationId);
+
+        return $filePath;
+    }
+
+    // ==============================================
+    // COURSE STUDENT DOCUMENTS
+    // ==============================================
+
+    /**
+     * Store course student document (PRIVATE)
+     * CRITICAL: Course student files are school-scoped and MUST include schoolId
+     */
+    public function storeCourseStudentDocument(
+        UploadedFile $file,
+        string $organizationId,
+        string $courseStudentId,
+        string $schoolId,
+        ?string $documentType = null
+    ): string {
+        $this->checkStorageLimit($file, $organizationId);
+
+        $subPath = $documentType ? "documents/{$documentType}" : 'documents';
+        $path = $this->buildPath($organizationId, $schoolId, self::PATH_COURSE_STUDENTS, $courseStudentId, $subPath);
+        $filePath = $this->storeFile($file, $path, self::DISK_PRIVATE);
+
         $this->updateStorageUsage($file, $organizationId);
 
         return $filePath;

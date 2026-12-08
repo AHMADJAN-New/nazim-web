@@ -1,4 +1,6 @@
-import type { CourseCompletionStatus } from '@/types/api/courseStudent';
+import type { CourseCompletionStatus, CourseFeeStatus } from '@/types/api/courseStudent';
+
+export type { CourseFeeStatus };
 
 export interface CourseStudent {
   id: string;
@@ -13,6 +15,7 @@ export interface CourseStudent {
   grade?: string | null;
   certificateIssued: boolean;
   certificateIssuedDate?: string | null;
+  feeStatus?: CourseFeeStatus | null;
   feePaid: boolean;
   feePaidDate?: string | null;
   feeAmount?: number | null;
@@ -42,6 +45,8 @@ export interface CourseStudent {
   picturePath?: string | null;
   isOrphan?: boolean | null;
   disabilityStatus?: string | null;
+  residencyTypeId?: string | null;
+  residencyTypeName?: string | null;
   createdAt: string;
   updatedAt: string;
 }

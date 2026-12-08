@@ -255,7 +255,7 @@ export function CourseStudentDetailsPanel({
                     </div>
                   )}
                 </div>
-                {(student.isOrphan || student.disabilityStatus) && (
+                {(student.isOrphan || student.disabilityStatus || student.residencyTypeName) && (
                   <>
                     <Separator />
                     <div className="grid grid-cols-2 gap-4">
@@ -269,6 +269,12 @@ export function CourseStudentDetailsPanel({
                         <div>
                           <p className="text-sm text-muted-foreground">{t('courses.registrationForm.disabilityStatus')}</p>
                           <p className="text-sm font-medium">{student.disabilityStatus}</p>
+                        </div>
+                      )}
+                      {student.residencyTypeName && (
+                        <div>
+                          <p className="text-sm text-muted-foreground">{t('courses.registrationForm.residencyType')}</p>
+                          <p className="text-sm font-medium">{student.residencyTypeName}</p>
                         </div>
                       )}
                     </div>
@@ -385,9 +391,23 @@ export function CourseStudentDetailsPanel({
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-sm text-muted-foreground">Payment Status</span>
-                    <Badge variant={student.feePaid ? 'default' : 'secondary'}>
-                      {student.feePaid ? 'Paid' : 'Unpaid'}
+                    <span className="text-sm text-muted-foreground">
+                      {t('courses.registrationForm.feeStatus')}
+                    </span>
+                    <Badge
+                      variant={
+                        student.feeStatus === 'paid' || student.feePaid ? 'default' : 'secondary'
+                      }
+                    >
+                      {student.feeStatus === 'waived'
+                        ? t('courses.registrationForm.waived')
+                        : student.feeStatus === 'partial'
+                          ? t('courses.registrationForm.partial')
+                          : student.feeStatus === 'installments'
+                            ? t('courses.registrationForm.installments')
+                            : student.feeStatus === 'paid' || student.feePaid
+                              ? t('courses.registrationForm.paid')
+                              : t('courses.registrationForm.pending')}
                     </Badge>
                   </div>
                   {student.feePaidDate && (

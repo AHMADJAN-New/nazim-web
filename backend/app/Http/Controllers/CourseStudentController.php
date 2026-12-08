@@ -52,7 +52,8 @@ class CourseStudentController extends Controller
 
         $query = CourseStudent::where('organization_id', $profile->organization_id)
             ->where('school_id', $currentSchoolId)
-            ->whereNull('deleted_at');
+            ->whereNull('deleted_at')
+            ->with(['residencyType:id,name']);
 
         if ($request->filled('course_id')) {
             $query->where('course_id', $request->course_id);
@@ -132,6 +133,7 @@ class CourseStudentController extends Controller
         $validated['organization_id'] = $profile->organization_id;
         $validated['school_id'] = $currentSchoolId;
         $validated = $this->normalizeCourseStudentData($validated);
+        $validated = $this->syncFeeStatusFields($validated);
 
         // Auto-generate admission number if not provided or empty (locked counter ensures uniqueness)
         if (empty($validated['admission_no']) || trim($validated['admission_no'] ?? '') === '') {
@@ -245,7 +247,7 @@ class CourseStudentController extends Controller
         $student = CourseStudent::where('organization_id', $profile->organization_id)
             ->where('school_id', $currentSchoolId)
             ->whereNull('deleted_at')
-            ->with(['course', 'mainStudent'])
+            ->with(['course', 'mainStudent', 'residencyType:id,name'])
             ->find($id);
 
         if (! $student) {
@@ -293,6 +295,7 @@ class CourseStudentController extends Controller
         $payload = $request->validated();
         unset($payload['organization_id'], $payload['school_id']);
         $payload = $this->normalizeCourseStudentData($payload);
+        $payload = $this->syncFeeStatusFields($payload);
         $student->update($payload);
 
         // Log course student update
@@ -589,6 +592,13 @@ class CourseStudentController extends Controller
             $data['registration_date'] = $validated['registration_date'];
             $data['fee_paid'] = $validated['fee_paid'] ?? false;
             $data['fee_amount'] = $validated['fee_amount'] ?? null;
+            $data['residency_type_id'] = \App\Models\StudentAdmission::where('student_id', $mainStudent->id)
+                ->where('organization_id', $profile->organization_id)
+                ->where('school_id', $currentSchoolId)
+                ->whereNull('deleted_at')
+                ->orderByDesc('created_at')
+                ->value('residency_type_id');
+            $data = $this->syncFeeStatusFields($data);
 
             try {
                 $courseStudent = CourseStudent::create($data);
@@ -812,6 +822,7 @@ class CourseStudentController extends Controller
             'picture_path',
             'is_orphan',
             'disability_status',
+            'residency_type_id',
         ]);
 
         $newEnrollmentData['course_id'] = $request->course_id;
@@ -820,7 +831,7 @@ class CourseStudentController extends Controller
         $newEnrollmentData['completion_status'] = 'enrolled';
         $newEnrollmentData['fee_paid'] = $request->fee_paid ?? $existingStudent->fee_paid ?? false;
         $newEnrollmentData['fee_amount'] = $request->fee_amount ?? $existingStudent->fee_amount ?? null;
-        $newEnrollmentData['fee_paid_date'] = $request->fee_paid ? now() : null;
+        $newEnrollmentData = $this->syncFeeStatusFields($newEnrollmentData);
 
         // Generate new admission number (locked counter ensures uniqueness)
         $newEnrollmentData['admission_no'] = $this->admissionService->generateForCourse($newCourse, $profile->organization_id, $currentSchoolId);
@@ -871,7 +882,7 @@ class CourseStudentController extends Controller
             'nationality', 'preferred_language', 'previous_school', 'guardian_name', 'guardian_relation',
             'guardian_phone', 'guardian_tazkira', 'guardian_picture_path', 'home_address', 'zamin_name',
             'zamin_phone', 'zamin_tazkira', 'zamin_address', 'emergency_contact_name', 'emergency_contact_phone',
-            'family_income', 'picture_path', 'disability_status', 'completion_status', 'grade',
+            'family_income', 'picture_path', 'disability_status', 'completion_status', 'grade', 'fee_status', 'residency_type_id',
         ];
         foreach ($stringColumns as $key) {
             if (! array_key_exists($key, $data)) {
@@ -904,6 +915,32 @@ class CourseStudentController extends Controller
             } elseif (is_numeric($value)) {
                 $data['fee_amount'] = (float) $value;
             }
+        }
+
+        return $data;
+    }
+
+    /**
+     * Keep fee_status and fee_paid / fee_paid_date in sync.
+     */
+    private function syncFeeStatusFields(array $data): array
+    {
+        if (array_key_exists('fee_status', $data) && $data['fee_status'] !== null && $data['fee_status'] !== '') {
+            $status = $data['fee_status'];
+            $data['fee_paid'] = $status === 'paid';
+            $data['fee_paid_date'] = $status === 'paid'
+                ? ($data['fee_paid_date'] ?? now()->toDateString())
+                : null;
+
+            return $data;
+        }
+
+        if (array_key_exists('fee_paid', $data)) {
+            $isPaid = (bool) ($data['fee_paid'] ?? false);
+            $data['fee_status'] = $isPaid ? 'paid' : 'pending';
+            $data['fee_paid_date'] = $isPaid
+                ? ($data['fee_paid_date'] ?? now()->toDateString())
+                : null;
         }
 
         return $data;
