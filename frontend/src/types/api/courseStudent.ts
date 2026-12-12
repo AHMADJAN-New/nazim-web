@@ -1,4 +1,13 @@
-export type CourseCompletionStatus = 'enrolled' | 'completed' | 'dropped' | 'failed';
+// Callers: domain courseStudent, mappers, forms, CourseDashboard. Existing API type file.
+// User: "Implement the plan as specified... Don't stop until you have completed all the to-dos."
+export type CourseCompletionStatus =
+  | 'enrolled'
+  | 'completed'
+  | 'dropped'
+  | 'failed'
+  | 'active'
+  | 'inactive'
+  | 'applicant';
 export type CourseFeeStatus = 'waived' | 'partial' | 'pending' | 'paid' | 'installments';
 
 export interface CourseStudent {
@@ -54,6 +63,13 @@ export interface CourseStudent {
     id: string;
     name: string;
   } | null;
+  room_id?: string | null;
+  room?: {
+    id: string;
+    room_number?: string | null;
+    building_id?: string | null;
+    school_id?: string | null;
+  } | null;
   created_at: string;
   updated_at: string;
 }
@@ -93,6 +109,7 @@ export interface CourseStudentInsert {
   is_orphan?: boolean;
   disability_status?: string | null;
   residency_type_id?: string | null;
+  room_id?: string | null;
 }
 
 export interface CourseStudentUpdate extends Partial<CourseStudentInsert> {

@@ -5,6 +5,8 @@ import { useForm, Controller } from 'react-hook-form';
 import { CourseStudentDocumentsPanel } from './CourseStudentDocumentsPanel';
 import { CourseStudentPictureUpload } from './CourseStudentPictureUpload';
 
+// Callers: CourseStudents page. Existing dialog. User: implement plan (status/room/name order).
+import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import { Button } from '@/components/ui/button';
 import { CalendarFormField } from '@/components/ui/calendar-form-field';
 import {
@@ -27,8 +29,10 @@ import { useCourseStudentPictureUpload } from '@/hooks/useCourseStudentPictureUp
 import { useCreateCourseStudent, useUpdateCourseStudent } from '@/hooks/useCourseStudents';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useResidencyTypes } from '@/hooks/useResidencyTypes';
+import { useRooms } from '@/hooks/useRooms';
 import { useShortTermCourses } from '@/hooks/useShortTermCourses';
 import { cn } from '@/lib/utils';
+import type { CourseCompletionStatus } from '@/types/api/courseStudent';
 import type { CourseFeeStatus, CourseStudent } from '@/types/domain/courseStudent';
 
 interface CourseStudentFormDialogProps {
@@ -65,6 +69,8 @@ interface StudentFormValues {
   isOrphan: boolean;
   disabilityStatus: string;
   residencyTypeId: string;
+  completionStatus: CourseCompletionStatus;
+  roomId: string;
   feeStatus: CourseFeeStatus;
   feeAmount: number | undefined;
 }
@@ -90,6 +96,7 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
   const updateMutation = useUpdateCourseStudent();
   const { data: courses } = useShortTermCourses();
   const { data: residencyTypes = [] } = useResidencyTypes(profile?.organization_id || undefined);
+  const { data: rooms } = useRooms(undefined, profile?.organization_id || undefined);
   const [selectedPictureFile, setSelectedPictureFile] = useReactState<File | null>(null);
   const [activeTab, setActiveTab] = useState<string>('basic');
   const pictureUpload = useCourseStudentPictureUpload();
@@ -106,6 +113,18 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
     }
     return options;
   }, [courses, student?.courseId]);
+
+  const roomOptions: ComboboxOption[] = useMemo(() => {
+    return (
+      rooms?.map((room) => ({
+        value: room.id,
+        label:
+          room.roomNumber || room.building?.buildingName
+            ? `${room.roomNumber}${room.building?.buildingName ? ` - ${room.building.buildingName}` : ''}`
+            : room.id,
+      })) || []
+    );
+  }, [rooms]);
 
   const form = useForm<StudentFormValues>({
     defaultValues: {
@@ -134,6 +153,8 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
       isOrphan: false,
       disabilityStatus: '',
       residencyTypeId: '',
+      completionStatus: 'enrolled',
+      roomId: '',
       feeStatus: 'pending',
       feeAmount: undefined,
     },
@@ -194,6 +215,8 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
         isOrphan: student.isOrphan ?? false,
         disabilityStatus: student.disabilityStatus || '',
         residencyTypeId: student.residencyTypeId || '',
+        completionStatus: student.completionStatus || 'enrolled',
+        roomId: student.roomId || '',
         feeStatus: resolveFeeStatus(student),
         feeAmount: student.feeAmount ?? undefined,
       });
@@ -224,6 +247,8 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
         isOrphan: false,
         disabilityStatus: '',
         residencyTypeId: '',
+        completionStatus: 'enrolled',
+        roomId: '',
         feeStatus: 'pending',
         feeAmount: undefined,
       });
@@ -261,6 +286,8 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
       isOrphan: values.isOrphan ?? null,
       disabilityStatus: values.disabilityStatus || null,
       residencyTypeId: values.residencyTypeId || null,
+      completionStatus: values.completionStatus,
+      roomId: values.roomId || null,
       feeStatus: values.feeStatus,
       feePaid: values.feeStatus === 'paid',
       feeAmount: values.feeAmount ?? null,
@@ -414,24 +441,6 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
                       </div>
 
                       <div>
-                        <Label htmlFor="tazkiraNumber">{t('courses.registrationForm.tazkiraNumber')}</Label>
-                        <Input
-                          id="tazkiraNumber"
-                          placeholder={t('courses.registrationForm.tazkiraNumberPlaceholder')}
-                          {...register('tazkiraNumber')}
-                        />
-                      </div>
-
-                      <div>
-                        <Label htmlFor="phone">{t('courses.registrationForm.phoneNumber')}</Label>
-                        <Input
-                          id="phone"
-                          placeholder={t('courses.registrationForm.phoneNumberPlaceholder')}
-                          {...register('phone')}
-                        />
-                      </div>
-
-                      <div>
                         <Label htmlFor="fatherName">{t('courses.registrationForm.fatherName')}</Label>
                         <Input
                           id="fatherName"
@@ -446,6 +455,24 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
                           id="grandfatherName"
                           placeholder={t('courses.registrationForm.grandfatherNamePlaceholder')}
                           {...register('grandfatherName')}
+                        />
+                      </div>
+
+                      <div>
+                        <Label htmlFor="tazkiraNumber">{t('courses.registrationForm.tazkiraNumber')}</Label>
+                        <Input
+                          id="tazkiraNumber"
+                          placeholder={t('courses.registrationForm.tazkiraNumberPlaceholder')}
+                          {...register('tazkiraNumber')}
+                        />
+                      </div>
+
+                      <div>
+                        <Label htmlFor="phone">{t('courses.registrationForm.phoneNumber')}</Label>
+                        <Input
+                          id="phone"
+                          placeholder={t('courses.registrationForm.phoneNumberPlaceholder')}
+                          {...register('phone')}
                         />
                       </div>
 
@@ -490,6 +517,74 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
                             {t('students.autoCalculated') || 'Auto-calculated from birth date'}
                           </p>
                         )}
+                      </div>
+
+                      <div>
+                        <Label htmlFor="residencyTypeId">{t('courses.registrationForm.residencyType')}</Label>
+                        <Controller
+                          name="residencyTypeId"
+                          control={control}
+                          render={({ field }) => (
+                            <Select
+                              value={field.value || 'none'}
+                              onValueChange={(value) => field.onChange(value === 'none' ? '' : value)}
+                            >
+                              <SelectTrigger id="residencyTypeId">
+                                <SelectValue placeholder={t('courses.registrationForm.selectResidencyType')} />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="none">{t('courses.registrationForm.noResidencyType')}</SelectItem>
+                                {residencyTypes
+                                  .filter((type) => type.is_active)
+                                  .map((type) => (
+                                    <SelectItem key={type.id} value={type.id}>
+                                      {type.name}
+                                    </SelectItem>
+                                  ))}
+                              </SelectContent>
+                            </Select>
+                          )}
+                        />
+                      </div>
+
+                      <div>
+                        <Label htmlFor="completionStatus">{t('courses.registrationForm.completionStatus')}</Label>
+                        <Controller
+                          name="completionStatus"
+                          control={control}
+                          render={({ field }) => (
+                            <Select value={field.value} onValueChange={field.onChange}>
+                              <SelectTrigger id="completionStatus">
+                                <SelectValue placeholder={t('courses.registrationForm.selectStatus')} />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="active">{t('courses.statusActive')}</SelectItem>
+                                <SelectItem value="inactive">{t('courses.statusInactive')}</SelectItem>
+                                <SelectItem value="enrolled">{t('courses.statusEnrolled')}</SelectItem>
+                                <SelectItem value="applicant">{t('courses.statusApplicant')}</SelectItem>
+                                <SelectItem value="dropped">{t('courses.statusDropped')}</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          )}
+                        />
+                      </div>
+
+                      <div>
+                        <Label htmlFor="roomId">{t('courses.registrationForm.room')}</Label>
+                        <Controller
+                          name="roomId"
+                          control={control}
+                          render={({ field }) => (
+                            <Combobox
+                              options={roomOptions}
+                              value={field.value || ''}
+                              onValueChange={field.onChange}
+                              placeholder={t('courses.registrationForm.selectRoom')}
+                              searchPlaceholder={t('courses.registrationForm.searchRoom')}
+                              emptyText={t('courses.registrationForm.noRooms')}
+                            />
+                          )}
+                        />
                       </div>
                     </div>
 
@@ -619,33 +714,6 @@ export const CourseStudentFormDialog = memo(function CourseStudentFormDialog({
                           id="disabilityStatus"
                           placeholder={t('courses.registrationForm.disabilityStatusPlaceholder')}
                           {...register('disabilityStatus')}
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="residencyTypeId">{t('courses.registrationForm.residencyType')}</Label>
-                        <Controller
-                          name="residencyTypeId"
-                          control={control}
-                          render={({ field }) => (
-                            <Select
-                              value={field.value || 'none'}
-                              onValueChange={(value) => field.onChange(value === 'none' ? '' : value)}
-                            >
-                              <SelectTrigger id="residencyTypeId">
-                                <SelectValue placeholder={t('courses.registrationForm.selectResidencyType')} />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="none">{t('courses.registrationForm.noResidencyType')}</SelectItem>
-                                {residencyTypes
-                                  .filter((type) => type.is_active)
-                                  .map((type) => (
-                                    <SelectItem key={type.id} value={type.id}>
-                                      {type.name}
-                                    </SelectItem>
-                                  ))}
-                              </SelectContent>
-                            </Select>
-                          )}
                         />
                       </div>
                       <div>

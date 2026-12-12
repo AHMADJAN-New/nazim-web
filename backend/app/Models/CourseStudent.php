@@ -74,6 +74,7 @@ class CourseStudent extends Model
         'is_orphan',
         'disability_status',
         'residency_type_id',
+        'room_id', // used by CourseStudentController store/update mass-assignment
     ];
 
     protected $casts = [
@@ -126,6 +127,11 @@ class CourseStudent extends Model
     public function residencyType()
     {
         return $this->belongsTo(ResidencyType::class, 'residency_type_id');
+    }
+
+    public function room()
+    {
+        return $this->belongsTo(Room::class, 'room_id');
     }
 
     public function disciplineRecords()

@@ -29,6 +29,27 @@ class CourseStudentController extends Controller
         return DB::table('profiles')->where('id', (string) $user->id)->first();
     }
 
+    /**
+     * Ensure room belongs to the current school (rooms.school_id or building.school_id).
+     */
+    private function roomBelongsToSchool(string $roomId, string $organizationId, string $schoolId): bool
+    {
+        return DB::table('rooms')
+            ->where('rooms.id', $roomId)
+            ->whereNull('rooms.deleted_at')
+            ->where(function ($q) use ($schoolId) {
+                $q->where('rooms.school_id', $schoolId)
+                    ->orWhereExists(function ($sub) use ($schoolId) {
+                        $sub->select(DB::raw(1))
+                            ->from('buildings')
+                            ->whereColumn('buildings.id', 'rooms.building_id')
+                            ->whereNull('buildings.deleted_at')
+                            ->where('buildings.school_id', $schoolId);
+                    });
+            })
+            ->exists();
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -50,10 +71,13 @@ class CourseStudentController extends Controller
             return response()->json(['error' => 'This action is unauthorized'], 403);
         }
 
+        // Callers: routes/api.php CourseStudentController@index. Existing controller.
+        // Schema: course_students (+ room_id), short_term_courses.start_date for year filter.
+        // User: "Implement the plan as specified... Don't stop until you have completed all the to-dos."
         $query = CourseStudent::where('organization_id', $profile->organization_id)
             ->where('school_id', $currentSchoolId)
             ->whereNull('deleted_at')
-            ->with(['residencyType:id,name']);
+            ->with(['residencyType:id,name', 'room:id,room_number,building_id,school_id']);
 
         if ($request->filled('course_id')) {
             $query->where('course_id', $request->course_id);
@@ -65,6 +89,14 @@ class CourseStudentController extends Controller
 
         if ($request->filled('residency_type_id')) {
             $query->where('residency_type_id', $request->residency_type_id);
+        }
+
+        if ($request->filled('year')) {
+            $year = (int) $request->year;
+            $query->whereHas('course', function ($courseQuery) use ($year) {
+                $courseQuery->whereNull('deleted_at')
+                    ->whereYear('start_date', $year);
+            });
         }
 
         // Support pagination if page and per_page parameters are provided
@@ -103,6 +135,9 @@ class CourseStudentController extends Controller
                 'completed' => (int) $countsByStatus->get('completed', 0),
                 'dropped' => (int) $countsByStatus->get('dropped', 0),
                 'failed' => (int) $countsByStatus->get('failed', 0),
+                'active' => (int) $countsByStatus->get('active', 0),
+                'inactive' => (int) $countsByStatus->get('inactive', 0),
+                'applicant' => (int) $countsByStatus->get('applicant', 0),
             ];
 
             return response()->json($payload);
@@ -136,6 +171,13 @@ class CourseStudentController extends Controller
         $validated = $request->validated();
         $validated['organization_id'] = $profile->organization_id;
         $validated['school_id'] = $currentSchoolId;
+
+        if (! empty($validated['room_id'])) {
+            if (! $this->roomBelongsToSchool($validated['room_id'], $profile->organization_id, $currentSchoolId)) {
+                return response()->json(['error' => 'Room not found for this school'], 422);
+            }
+        }
+
         $validated = $this->normalizeCourseStudentData($validated);
         $validated = $this->syncFeeStatusFields($validated);
 
@@ -251,7 +293,7 @@ class CourseStudentController extends Controller
         $student = CourseStudent::where('organization_id', $profile->organization_id)
             ->where('school_id', $currentSchoolId)
             ->whereNull('deleted_at')
-            ->with(['course', 'mainStudent', 'residencyType:id,name'])
+            ->with(['course', 'mainStudent', 'residencyType:id,name', 'room:id,room_number,building_id,school_id'])
             ->find($id);
 
         if (! $student) {
@@ -298,6 +340,13 @@ class CourseStudentController extends Controller
 
         $payload = $request->validated();
         unset($payload['organization_id'], $payload['school_id']);
+
+        if (array_key_exists('room_id', $payload) && ! empty($payload['room_id'])) {
+            $roomOk = $this->roomBelongsToSchool($payload['room_id'], $profile->organization_id, $currentSchoolId);
+            if (! $roomOk) {
+                return response()->json(['error' => 'Room not found for this school'], 422);
+            }
+        }
 
         // Allow correcting mistaken course assignment on edit
         if (array_key_exists('course_id', $payload) && $payload['course_id'] !== $student->course_id) {
@@ -913,7 +962,7 @@ class CourseStudentController extends Controller
             'nationality', 'preferred_language', 'previous_school', 'guardian_name', 'guardian_relation',
             'guardian_phone', 'guardian_tazkira', 'guardian_picture_path', 'home_address', 'zamin_name',
             'zamin_phone', 'zamin_tazkira', 'zamin_address', 'emergency_contact_name', 'emergency_contact_phone',
-            'family_income', 'picture_path', 'disability_status', 'completion_status', 'grade', 'fee_status', 'residency_type_id',
+            'family_income', 'picture_path', 'disability_status', 'completion_status', 'grade', 'fee_status', 'residency_type_id', 'room_id',
         ];
         foreach ($stringColumns as $key) {
             if (! array_key_exists($key, $data)) {

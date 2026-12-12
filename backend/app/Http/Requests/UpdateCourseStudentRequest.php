@@ -58,7 +58,9 @@ class UpdateCourseStudentRequest extends FormRequest
             'main_student_id' => ['nullable', 'uuid'],
             'admission_no' => ['sometimes', 'string', 'max:255'],
             'registration_date' => ['sometimes', 'date'],
-            'completion_status' => ['nullable', 'in:enrolled,completed,dropped,failed'],
+            // Callers: CourseStudentController::update. Existing request file; expanding status + room_id.
+            'completion_status' => ['nullable', 'in:enrolled,completed,dropped,failed,active,inactive,applicant'],
+            'room_id' => ['nullable', 'uuid', 'exists:rooms,id'],
             'completion_date' => ['nullable', 'date'],
             'grade' => ['nullable', 'string', 'max:255'],
             'certificate_issued' => ['nullable', 'boolean'],

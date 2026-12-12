@@ -85,26 +85,63 @@ interface CourseStats {
   completion_rate: number;
 }
 
+const completionStatusLabelKey: Record<string, string> = {
+  active: 'courses.statusActive',
+  inactive: 'courses.statusInactive',
+  enrolled: 'courses.statusEnrolled',
+  applicant: 'courses.statusApplicant',
+  completed: 'courses.completed',
+  dropped: 'courses.statusDropped',
+  failed: 'courses.failed',
+};
+
 export default function CourseDashboard() {
   const { t } = useLanguage();
   const navigate = useNavigate();
+  // Callers: App route /course-dashboard (LazyComponents). Existing page.
+  // User: "Implement the plan as specified... Don't stop until you have completed all the to-dos."
   const [selectedCourseId, setSelectedCourseId] = useState<string>('all');
+  const [selectedYear, setSelectedYear] = useState<string>('all');
+  const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [reportType, setReportType] = useState<'enrollment' | 'attendance' | 'completion'>('enrollment');
 
   const { data: courses = [], isLoading: coursesLoading } = useShortTermCourses();
-  const { data: allStudents = [] } = useCourseStudents();
+  const { data: allStudents = [] } = useCourseStudents(
+    selectedCourseId !== 'all' ? selectedCourseId : undefined,
+    false,
+    true,
+    {
+      completionStatus: selectedStatus !== 'all' ? selectedStatus : null,
+      year: selectedYear !== 'all' ? selectedYear : null,
+    },
+  );
   const { data: attendanceReport } = useCourseAttendanceReport(
     selectedCourseId && selectedCourseId !== 'all' ? { courseId: selectedCourseId } : undefined
   );
 
-  // Calculate overall stats
+  const courseYears = useMemo(() => {
+    const years = new Set<number>();
+    courses.forEach((c) => {
+      if (c.startDate) {
+        const y = new Date(c.startDate).getFullYear();
+        if (!Number.isNaN(y)) years.add(y);
+      }
+    });
+    return Array.from(years).sort((a, b) => b - a);
+  }, [courses]);
+
+  const courseById = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
+
+  // Calculate overall stats from filtered students
   const overallStats = useMemo(() => {
     const activeCourses = courses.filter((c) => c.status === 'open').length;
     const closedCourses = courses.filter((c) => c.status === 'closed').length;
     const totalStudents = allStudents.length;
     const completedStudents = allStudents.filter((s) => s.completionStatus === 'completed').length;
     const droppedStudents = allStudents.filter((s) => s.completionStatus === 'dropped').length;
-    const activeStudents = allStudents.filter((s) => s.completionStatus === 'enrolled').length;
+    const activeStudents = allStudents.filter(
+      (s) => s.completionStatus === 'enrolled' || s.completionStatus === 'active',
+    ).length;
 
     return {
       totalCourses: courses.length,
@@ -118,11 +155,25 @@ export default function CourseDashboard() {
     };
   }, [courses, allStudents]);
 
-  // Get course-specific students
+  // API filters course/status/year; keep client filters for consistency with exports
   const courseStudents = useMemo(() => {
-    if (!selectedCourseId || selectedCourseId === 'all') return allStudents;
-    return allStudents.filter((s) => s.courseId === selectedCourseId);
-  }, [selectedCourseId, allStudents]);
+    let list = allStudents;
+    if (selectedCourseId && selectedCourseId !== 'all') {
+      list = list.filter((s) => s.courseId === selectedCourseId);
+    }
+    if (selectedYear !== 'all') {
+      const yearNum = Number(selectedYear);
+      list = list.filter((s) => {
+        const course = courseById.get(s.courseId);
+        if (!course?.startDate) return false;
+        return new Date(course.startDate).getFullYear() === yearNum;
+      });
+    }
+    if (selectedStatus !== 'all') {
+      list = list.filter((s) => s.completionStatus === selectedStatus);
+    }
+    return list;
+  }, [selectedCourseId, selectedYear, selectedStatus, allStudents, courseById]);
 
   const { profile } = useAuth();
 
@@ -386,8 +437,8 @@ export default function CourseDashboard() {
           </div>
         </CardHeader>
         <CardContent>
-          <div className="flex gap-4 mb-6">
-            <div className="w-64">
+          <div className="flex flex-wrap gap-4 mb-6">
+            <div className="w-full sm:w-64">
               <Label>{t('events.selectCourse')}</Label>
               <Select value={selectedCourseId} onValueChange={setSelectedCourseId}>
                 <SelectTrigger>
@@ -403,7 +454,39 @@ export default function CourseDashboard() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="w-48">
+            <div className="w-full sm:w-40">
+              <Label>{t('courses.filterYear')}</Label>
+              <Select value={selectedYear} onValueChange={setSelectedYear}>
+                <SelectTrigger>
+                  <SelectValue placeholder={t('subjects.all')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('subjects.all')}</SelectItem>
+                  {courseYears.map((year) => (
+                    <SelectItem key={year} value={String(year)}>
+                      {year}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-full sm:w-48">
+              <Label>{t('events.status')}</Label>
+              <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+                <SelectTrigger>
+                  <SelectValue placeholder={t('subjects.all')} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{t('subjects.all')}</SelectItem>
+                  <SelectItem value="active">{t('courses.statusActive')}</SelectItem>
+                  <SelectItem value="inactive">{t('courses.statusInactive')}</SelectItem>
+                  <SelectItem value="enrolled">{t('courses.statusEnrolled')}</SelectItem>
+                  <SelectItem value="applicant">{t('courses.statusApplicant')}</SelectItem>
+                  <SelectItem value="dropped">{t('courses.statusDropped')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-full sm:w-48">
               <Label>{t('courses.reportType')}</Label>
               <Select value={reportType} onValueChange={(v) => setReportType(v as any)}>
                 <SelectTrigger>
@@ -463,7 +546,8 @@ export default function CourseDashboard() {
                                 : 'secondary'
                             }
                           >
-                            {student.completionStatus}
+                            {t(completionStatusLabelKey[student.completionStatus] || 'courses.status') ||
+                              student.completionStatus}
                           </Badge>
                         </TableCell>
                         <TableCell>

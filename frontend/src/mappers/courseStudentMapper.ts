@@ -81,6 +81,9 @@ export const mapCourseStudentApiToDomain = (student: Api.CourseStudent): CourseS
   disabilityStatus: student.disability_status ?? null,
   residencyTypeId: student.residency_type_id ?? null,
   residencyTypeName: student.residency_type?.name ?? student.residencyType?.name ?? null,
+  // Callers: useCourseStudents. Existing mapper. User: implement plan (status/room/filters).
+  roomId: student.room_id ?? null,
+  roomNumber: student.room?.room_number ?? null,
   createdAt: student.created_at,
   updatedAt: student.updated_at,
 });
@@ -119,6 +122,7 @@ export const mapCourseStudentDomainToInsert = (student: Partial<CourseStudent>):
     is_orphan: student.isOrphan ?? undefined,
     disability_status: toStr(student.disabilityStatus),
     residency_type_id: student.residencyTypeId || undefined,
+    room_id: student.roomId || undefined,
   };
 };
 
@@ -171,6 +175,9 @@ export const mapCourseStudentDomainToUpdate = (
   if (student.disabilityStatus !== undefined) update.disability_status = toStr(student.disabilityStatus);
   if (student.residencyTypeId !== undefined) {
     update.residency_type_id = student.residencyTypeId || null;
+  }
+  if (student.roomId !== undefined) {
+    update.room_id = student.roomId || null;
   }
 
   return update;

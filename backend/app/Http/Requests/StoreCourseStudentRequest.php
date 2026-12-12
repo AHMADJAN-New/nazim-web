@@ -60,7 +60,9 @@ class StoreCourseStudentRequest extends FormRequest
             'main_student_id' => ['nullable', 'uuid'],
             'admission_no' => ['nullable', 'string', 'max:255'],
             'registration_date' => ['required', 'date'],
-            'completion_status' => ['nullable', 'in:enrolled,completed,dropped,failed'],
+            // Callers: CourseStudentController::store. Existing request file; expanding status + room_id.
+            'completion_status' => ['nullable', 'in:enrolled,completed,dropped,failed,active,inactive,applicant'],
+            'room_id' => ['nullable', 'uuid', 'exists:rooms,id'],
             'completion_date' => ['nullable', 'date'],
             'grade' => ['nullable', 'string', 'max:255'],
             'certificate_issued' => ['nullable', 'boolean'],

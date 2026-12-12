@@ -69,10 +69,23 @@ import type { CourseStudent } from '@/types/domain/courseStudent';
 import type { ShortTermCourse } from '@/types/domain/shortTermCourse';
 
 const statusBadge: Record<string, string> = {
+  active: 'bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-200',
+  inactive: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
   enrolled: 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-200',
+  applicant: 'bg-violet-100 text-violet-700 dark:bg-violet-900 dark:text-violet-200',
   completed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200',
   dropped: 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-200',
   failed: 'bg-rose-100 text-rose-700 dark:bg-rose-900 dark:text-rose-200',
+};
+
+const completionStatusLabelKey: Record<string, string> = {
+  active: 'courses.statusActive',
+  inactive: 'courses.statusInactive',
+  enrolled: 'courses.statusEnrolled',
+  applicant: 'courses.statusApplicant',
+  completed: 'courses.completed',
+  dropped: 'courses.statusDropped',
+  failed: 'courses.failed',
 };
 
 interface StudentRowProps {
@@ -137,7 +150,7 @@ const StudentRow = ({
       </TableCell>
       <TableCell>
         <Badge variant="outline" className={statusBadge[student.completionStatus] || ''}>
-          {student.completionStatus}
+          {t(completionStatusLabelKey[student.completionStatus] || 'courses.status') || student.completionStatus}
         </Badge>
         {student.certificateIssued && (
                           <Badge variant="outline" className="ml-1 bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-200">
@@ -486,9 +499,12 @@ const CourseStudents = () => {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{t('subjects.all')}</SelectItem>
-                  <SelectItem value="enrolled">{t('courses.enrolled')}</SelectItem>
+                  <SelectItem value="active">{t('courses.statusActive')}</SelectItem>
+                  <SelectItem value="inactive">{t('courses.statusInactive')}</SelectItem>
+                  <SelectItem value="enrolled">{t('courses.statusEnrolled')}</SelectItem>
+                  <SelectItem value="applicant">{t('courses.statusApplicant')}</SelectItem>
+                  <SelectItem value="dropped">{t('courses.statusDropped')}</SelectItem>
                   <SelectItem value="completed">{t('courses.completed')}</SelectItem>
-                  <SelectItem value="dropped">{t('courses.dropped')}</SelectItem>
                   <SelectItem value="failed">{t('courses.failed')}</SelectItem>
                 </SelectContent>
               </Select>

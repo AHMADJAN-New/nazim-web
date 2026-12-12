@@ -20,8 +20,12 @@ export interface CourseStudentsSummary {
 }
 
 
+// Callers: CourseStudents, CourseDashboard, etc. Existing hook.
+// User: "Implement the plan as specified... Don't stop until you have completed all the to-dos."
 export interface CourseStudentsListFilters {
   residencyTypeId?: string | null;
+  completionStatus?: string | null;
+  year?: number | string | null;
 }
 
 export const useCourseStudents = (
@@ -36,6 +40,8 @@ export const useCourseStudents = (
     initialPageSize: 10,
   });
   const residencyTypeId = filters?.residencyTypeId || null;
+  const completionStatus = filters?.completionStatus || null;
+  const year = filters?.year != null && filters.year !== '' ? filters.year : null;
 
   const { data, isLoading, error, refetch } = useQuery<CourseStudent[] | PaginatedResponse<Api.CourseStudent>>({
     queryKey: [
@@ -44,6 +50,8 @@ export const useCourseStudents = (
       profile?.organization_id ?? null,
       profile?.default_school_id ?? null,
       residencyTypeId,
+      completionStatus,
+      year,
       usePaginated ? page : undefined,
       usePaginated ? pageSize : undefined,
     ],
@@ -53,6 +61,8 @@ export const useCourseStudents = (
         course_id?: string;
         organization_id?: string;
         residency_type_id?: string;
+        completion_status?: string;
+        year?: number | string;
         page?: number;
         per_page?: number;
       } = {
@@ -60,6 +70,8 @@ export const useCourseStudents = (
       };
       if (courseId) params.course_id = courseId;
       if (residencyTypeId) params.residency_type_id = residencyTypeId;
+      if (completionStatus) params.completion_status = completionStatus;
+      if (year != null) params.year = year;
       if (usePaginated) {
         params.page = page;
         params.per_page = pageSize;

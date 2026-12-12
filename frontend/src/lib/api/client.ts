@@ -3526,13 +3526,16 @@ export const shortTermCoursesApi = {
   stats: async (id: string) => apiClient.get(`/short-term-courses/${id}/stats`),
 };
 
-// Course students API
+// Course students API — callers: useCourseStudents. Existing client.
+// User: "Implement the plan as specified... Don't stop until you have completed all the to-dos."
 export const courseStudentsApi = {
   list: async (params?: {
     organization_id?: string;
     course_id?: string;
     status?: string;
+    completion_status?: string;
     residency_type_id?: string;
+    year?: number | string;
     page?: number;
     per_page?: number;
   }) => apiClient.get('/course-students', params),

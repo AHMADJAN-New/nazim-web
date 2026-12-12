@@ -47,6 +47,10 @@ export interface CourseStudent {
   disabilityStatus?: string | null;
   residencyTypeId?: string | null;
   residencyTypeName?: string | null;
+  // Callers: CourseStudentFormDialog, CourseDashboard, mappers. Existing domain type.
+  // User: "Implement the plan as specified... Don't stop until you have completed all the to-dos."
+  roomId?: string | null;
+  roomNumber?: string | null;
   createdAt: string;
   updatedAt: string;
 }
